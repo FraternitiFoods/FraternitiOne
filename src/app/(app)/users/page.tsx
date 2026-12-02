@@ -89,7 +89,7 @@ export default async function UsersPage() {
                         variant="ghost"
                         size="sm"
                         className="h-7 px-2 text-xs"
-                        render={<Link href={`/users/${u.id}/edit`} />}
+                        render={<Link href={`/users/${u.id}/edit`} prefetch={false} />}
                       >
                         Edit
                       </Button>

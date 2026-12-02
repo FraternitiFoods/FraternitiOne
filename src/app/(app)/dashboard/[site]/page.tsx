@@ -160,7 +160,11 @@ export default async function DashboardSitePage(props: PageProps<"/dashboard/[si
             </Card>
           );
           return isOpenable ? (
-            <Link key={stage.stageNo} href={`/dashboard/${encodeURIComponent(site.name)}/${stage.stageNo}`}>
+            <Link
+              key={stage.stageNo}
+              href={`/dashboard/${encodeURIComponent(site.name)}/${stage.stageNo}`}
+              prefetch={false} // 13 stage cards: prefetching all of them fired ~13 server renders per page view
+            >
               {card}
             </Link>
           ) : (

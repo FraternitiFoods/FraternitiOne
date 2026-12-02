@@ -123,7 +123,7 @@ export default async function SiteBoqOverviewPage(props: PageProps<"/site-boq">)
               return (
                 <TableRow key={site.id}>
                   <TableCell className="sticky left-0 z-10 bg-card font-medium">
-                    <Link href={`/site-boq/site-view?site=${site.id}`} className="hover:underline">
+                    <Link href={`/site-boq/site-view?site=${site.id}`} prefetch={false} className="hover:underline">
                       {site.name}
                     </Link>
                     <SiteLockBadge locked={site.isLocked} />

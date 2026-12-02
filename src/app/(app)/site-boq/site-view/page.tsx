@@ -183,6 +183,7 @@ export default async function SiteViewPage(props: PageProps<"/site-boq/site-view
                     <TableCell>
                       <Link
                         href={`/site-boq/items?site=${selectedSite.id}&category=${c.id}`}
+                        prefetch={false}
                         className="text-xs text-primary hover:underline"
                       >
                         Open
@@ -221,7 +222,7 @@ export default async function SiteViewPage(props: PageProps<"/site-boq/site-view
                 return (
                   <TableRow key={s.id}>
                     <TableCell className="font-medium">
-                      <Link href={`/site-boq/site-view?site=${s.id}`} className="hover:underline">
+                      <Link href={`/site-boq/site-view?site=${s.id}`} prefetch={false} className="hover:underline">
                         {s.name}
                       </Link>
                       <SiteLockBadge locked={s.isLocked} />

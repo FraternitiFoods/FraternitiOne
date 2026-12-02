@@ -203,7 +203,7 @@ export function StoreOnboardingList({
                 {filtered.map((o) => (
                   <TableRow key={o.id}>
                     <TableCell>
-                      <Link href={`/store-onboarding/${o.id}`} className="font-medium hover:underline">
+                      <Link href={`/store-onboarding/${o.id}`} prefetch={false} className="font-medium hover:underline">
                         {o.code} — {o.brand} {o.proposedLocation}
                       </Link>
                     </TableCell>
@@ -229,7 +229,11 @@ export function StoreOnboardingList({
                     <TableCell>{formatMoney(o.expectedAmount)}</TableCell>
                     <TableCell>
                       {o.siteName ? (
-                        <Link href={`/dashboard/${encodeURIComponent(o.siteName)}`} className="underline underline-offset-4">
+                        <Link
+                          href={`/dashboard/${encodeURIComponent(o.siteName)}`}
+                          prefetch={false}
+                          className="underline underline-offset-4"
+                        >
                           View →
                         </Link>
                       ) : (

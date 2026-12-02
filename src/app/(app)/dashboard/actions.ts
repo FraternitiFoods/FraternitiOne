@@ -308,30 +308,31 @@ export async function deleteDashboardSite(siteId: string, confirmText: string): 
     select: { id: true },
   });
 
-  if (shared) {
-    const poCount = await db.purchaseOrder.count({ where: { siteId: shared.id } });
-    if (poCount > 0) {
-      return {
-        error: `This site has ${poCount} purchase order${poCount === 1 ? "" : "s"} and cannot be deleted. Purchase orders are permanent records.`,
-      };
-    }
+  // One parallel round trip (each query is ~60 ms from the Vercel region to Neon, so sequential awaits add up).
+  // Evidence keys must be read before the delete: the rows cascade away, and the storage keys are only known from them.
+  // The counts only feed the audit record's `removed` summary, so they're read here instead of holding the transaction open.
+  const [poCount, evidenceRows, dashboardSteps, trackerSteps, siteBoqItems, opsBoqRows] = await Promise.all([
+    shared ? db.purchaseOrder.count({ where: { siteId: shared.id } }) : 0,
+    shared
+      ? db.trackerEvidence.findMany({ where: { siteStep: { siteId: shared.id } }, select: { storageKey: true } })
+      : [],
+    db.dashboardStep.count({ where: { siteId: site.id } }),
+    shared ? db.trackerSiteStep.count({ where: { siteId: shared.id } }) : 0,
+    shared ? db.siteItem.count({ where: { siteId: shared.id } }) : 0,
+    shared ? db.opsBoqRow.count({ where: { siteId: shared.id } }) : 0,
+  ]);
+
+  if (poCount > 0) {
+    return {
+      error: `This site has ${poCount} purchase order${poCount === 1 ? "" : "s"} and cannot be deleted. Purchase orders are permanent records.`,
+    };
   }
 
-  // Collected before the delete: the rows cascade away, and the storage keys are only known from them.
-  const evidenceKeys = shared
-    ? (await db.trackerEvidence.findMany({ where: { siteStep: { siteId: shared.id } }, select: { storageKey: true } })).map(
-        (e) => e.storageKey
-      )
-    : [];
+  const evidenceKeys = evidenceRows.map((e) => e.storageKey);
 
   try {
     await db.$transaction(
       async (tx) => {
-        const dashboardSteps = await tx.dashboardStep.count({ where: { siteId: site.id } });
-        const trackerSteps = shared ? await tx.trackerSiteStep.count({ where: { siteId: shared.id } }) : 0;
-        const siteBoqItems = shared ? await tx.siteItem.count({ where: { siteId: shared.id } }) : 0;
-        const opsBoqRows = shared ? await tx.opsBoqRow.count({ where: { siteId: shared.id } }) : 0;
-
         // deleteMany: a concurrent delete of the same site is a no-op, not a crash.
         await tx.dashboardSite.deleteMany({ where: { id: site.id } });
         if (shared) await tx.site.deleteMany({ where: { id: shared.id } });

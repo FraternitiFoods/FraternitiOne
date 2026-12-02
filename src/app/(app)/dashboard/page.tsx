@@ -53,7 +53,8 @@ export default async function DashboardHomePage() {
         {ranking.map((site, i) => {
           const pct = Math.round(site.pct * 100);
           return (
-            <Link key={site.name} href={`/dashboard/${encodeURIComponent(site.name)}`} className="block">
+            // prefetch off: one card per site, and each prefetch re-renders the (app) layout + a DB session lookup on the server.
+            <Link key={site.name} href={`/dashboard/${encodeURIComponent(site.name)}`} prefetch={false} className="block">
               <Card className="transition-colors hover:ring-foreground/20">
                 <CardContent className="flex items-center gap-4">
                   <span className="w-6 shrink-0 text-sm font-medium text-muted-foreground">#{i + 1}</span>

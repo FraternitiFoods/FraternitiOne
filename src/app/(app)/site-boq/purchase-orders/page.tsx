@@ -64,7 +64,7 @@ export default async function PurchaseOrdersPage(props: PageProps<"/site-boq/pur
             {purchaseOrders.map((po) => (
               <TableRow key={po.id}>
                 <TableCell className="font-medium">
-                  <Link href={`/site-boq/purchase-orders/${po.id}`} className="hover:underline">
+                  <Link href={`/site-boq/purchase-orders/${po.id}`} prefetch={false} className="hover:underline">
                     {po.poNumber}
                   </Link>
                   {createdIds.has(po.id) && (

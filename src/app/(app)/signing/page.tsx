@@ -40,6 +40,7 @@ export default async function SigningQueuePage() {
             <Link
               key={v.id}
               href={`/signing/${v.onboarding.id}`}
+              prefetch={false}
               className="block rounded-md border p-3 text-sm hover:bg-muted"
             >
               <div className="flex items-center justify-between">
