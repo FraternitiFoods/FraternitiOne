@@ -1,6 +1,6 @@
 import "server-only";
 
-import { db } from "@/lib/db";
+import { db, ensureDbAwake } from "@/lib/db";
 import { hashToken, isTokenUsable, looksLikeToken } from "@/lib/track-token-core";
 
 /**
@@ -11,6 +11,7 @@ import { hashToken, isTokenUsable, looksLikeToken } from "@/lib/track-token-core
  */
 export async function loadUsableTrackToken(raw: string) {
   if (!looksLikeToken(raw)) return null;
+  await ensureDbAwake();
   const row = await db.poTrackToken.findUnique({
     where: { tokenHash: hashToken(raw) },
     include: {

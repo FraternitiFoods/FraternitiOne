@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { runTrackingJobs } from "@/lib/po-tracking-jobs";
+import { ensureDbAwake } from "@/lib/db";
 
 /**
  * Daily PO tracking run (see vercel.json crons). Vercel Cron calls this with
@@ -18,6 +19,7 @@ export async function GET(request: NextRequest) {
   const ok = given.length === expected.length && timingSafeEqual(Buffer.from(given), Buffer.from(expected));
   if (!ok) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
 
+  await ensureDbAwake(); // the nightly run usually hits a sleeping Neon compute
   const summary = await runTrackingJobs();
   return NextResponse.json({ ok: true, ...summary });
 }

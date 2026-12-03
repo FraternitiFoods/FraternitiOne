@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { redirect } from "next/navigation";
-import { db } from "@/lib/db";
+import { db, ensureDbAwake } from "@/lib/db";
 import { verifyPassword, requireUser } from "@/lib/auth";
 import { createSession, deleteSession } from "@/lib/session";
 import { writeAuditEvent } from "@/lib/audit";
@@ -39,6 +39,7 @@ export async function login(
 
   const { identifier, password, next } = parsed.data;
 
+  await ensureDbAwake();
   const user = await db.user.findFirst({ where: { OR: [{ email: identifier }, { username: identifier }] } });
 
   if (user && user.loginLockedUntil && user.loginLockedUntil > new Date()) {

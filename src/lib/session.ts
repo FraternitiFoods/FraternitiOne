@@ -3,7 +3,7 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { randomBytes, createHash } from "node:crypto";
-import { db } from "@/lib/db";
+import { db, ensureDbAwake } from "@/lib/db";
 import type { OnboardingStatus, Role } from "@prisma/client";
 
 const COOKIE_NAME = "fo_session";
@@ -81,6 +81,9 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const cookieStore = await cookies();
   const token = cookieStore.get(COOKIE_NAME)?.value;
   if (!token) return null;
+
+  // First DB touch of every authenticated request: wake a sleeping Neon compute instead of failing.
+  await ensureDbAwake();
 
   const session = await db.session.findUnique({
     where: { tokenHash: hashToken(token) },

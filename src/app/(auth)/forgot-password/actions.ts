@@ -1,7 +1,7 @@
 "use server";
 
 import { z } from "zod";
-import { db } from "@/lib/db";
+import { db, ensureDbAwake } from "@/lib/db";
 import { createPasswordResetToken } from "@/lib/password-reset-tokens";
 import { sendPasswordSetupEmail } from "@/lib/email";
 
@@ -29,6 +29,7 @@ export async function requestPasswordReset(
   // account. A user who never followed their invite link (no password set
   // yet) gets a fresh INVITE email instead of a RESET one — same outcome
   // (a working setup link), correct copy either way.
+  await ensureDbAwake();
   const user = await db.user.findUnique({ where: { email } });
   if (user && user.isActive) {
     const purpose = user.passwordHash ? "RESET" : "INVITE";

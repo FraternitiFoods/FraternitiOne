@@ -1,7 +1,7 @@
 import "server-only";
 
 import { randomBytes, createHash } from "node:crypto";
-import { db } from "@/lib/db";
+import { db, ensureDbAwake } from "@/lib/db";
 import type { PasswordResetPurpose } from "@prisma/client";
 
 const INVITE_DURATION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -58,6 +58,7 @@ export type ValidatedResetToken = {
 export async function validatePasswordResetToken(
   token: string
 ): Promise<ValidatedResetToken | null> {
+  await ensureDbAwake();
   const record = await db.passwordResetToken.findUnique({
     where: { tokenHash: hashToken(token) },
     include: { user: { select: { name: true, email: true, isActive: true } } },
