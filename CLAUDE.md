@@ -337,3 +337,15 @@ There is **no separate test database**. The DB in local `.env` is the Neon **pre
 3. **Fixture scripts clean up after themselves.** `tmp-e2e-m3-*`, `tmp-e2e-m5-*` and `tmp-e2e-m6-*` seed a throwaway Site BOQ fixture straight through Prisma (`scripts/lib/boq-fixture.ts`: sites `S-FIX-*`, items `ITM-FIX-*`, vendors/items named `… FIXTURE`) and remove it — plus the POs and audit events they produced — in `finally`, restoring any `AppSetting` they changed (`mode`, `poNumberPrefix`, company name/signatory). They never touch real rows. After a run, confirm the "Fixture leftovers after cleanup" line they print is all zeros; if a script crashed, run it again (it starts by removing old fixture rows) or call `removeBoqFixture` yourself.
 4. **Do not run `scripts/ci-smoke.ts` locally.** It is CI-only (throwaway Postgres container, seeded admin login). Use the `tmp-e2e-*.ts` scripts for local checks.
 5. **Never point anything at production.** Do not put a production `DATABASE_URL`/`DIRECT_URL` into `.env` or any file, and do not run `vercel env pull`, `vercel deploy --prod` or `db:migrate:prod` against production on your own — ask the user first. Never print secret values from `.env` (mask connection strings; show only the host).
+
+### Production database — use the wrapper, never ask the owner for a URL (decided 2026-12-03)
+
+The live site (fraterniti.one, branch `new-main`) uses Neon project **`fraterniti-one-prod`** (branch `main`). `.env` is the PREVIEW DB (project `fraterniti-one-dev`, host `ep-lucky-wind-…`); the Windows user env var `PROD_DIRECT_URL` (`ep-soft-surf-…`) is an abandoned project — never use either as prod.
+
+**Everything against prod goes through `scripts/prod-db.ts`.** It reads `NEON_API_KEY` from the git-ignored `.env`, asks the Neon API for the prod connection URI at run time and passes it to the child process only (env vars; never printed, never written to disk). So: do NOT ask the owner to paste or fetch a URL, and do NOT put one in any file.
+
+* `npx tsx scripts/prod-db.ts info` — which project/host (no DB connection). Run it first in every chat that touches prod and quote the host.
+* `npx tsx scripts/prod-db.ts status` — `prisma migrate status` against prod (read-only). `... sql "SELECT ..."` — one read-only SELECT. Both are free to run.
+* `npx tsx scripts/prod-db.ts run --owner-ok -- <command>` — anything that can write (`npx prisma migrate deploy`, `npx tsx scripts/import-rm-seed.ts ...`, backfills). Pass `--owner-ok` only after the owner said yes **in the current chat to that specific action**; a yes in an older chat does not carry over. Before a write: `status`, then a dry-run (`--dry-run` / the import's default dry-run) and show the output.
+* Order for schema changes: additive migration on prod **before** pushing the code that needs it (the Vercel build is only `next build`, it does not migrate); destructive migrations (drops) only after the code that stops using them is live.
+* Never `source`/`export` `.env` in a shell (the `NEON_API_KEY= <key>` line has a space and the shell echoes the value into the error). Load env through `dotenv` in Node only.
