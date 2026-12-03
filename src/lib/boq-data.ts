@@ -2,10 +2,24 @@ import "server-only";
 
 import { unstable_cache } from "next/cache";
 import { db } from "@/lib/db";
-import { decToNumber, finalRateOf, rateForAmount, amountOf, isOrdered, pendingAmount } from "@/lib/boq-calc";
+import {
+  decToNumber,
+  effectiveVendorId,
+  finalRateOf,
+  rateForAmount,
+  amountOf,
+  isNotApplicable,
+  isOrdered,
+  pendingAmount,
+} from "@/lib/boq-calc";
 
 export type ComputedSiteEntry = {
   siteId: string;
+  /** Vendor whose rate applies to this site's line: the site's own choice, else the item's default. */
+  vendorId: string | null;
+  vendorName: string | null;
+  /** True when the site has no vendor of its own and follows the item's default. */
+  usesDefaultVendor: boolean;
   qty: number;
   rate: number | null;
   /** The raw per-site override, independent of whether it's actually in effect (locked sites ignore it) — lets the UI show an "Overridden" marker and prefill the edit field. */
@@ -13,6 +27,8 @@ export type ComputedSiteEntry = {
   amount: number;
   hasRate: boolean;
   ordered: boolean;
+  /** Stage "Nahi jaata": left out of the counts and the pending list. */
+  notApplicable: boolean;
   stage: string | null;
   remarkSize: string | null;
   poAmount: number | null;
@@ -73,6 +89,7 @@ export async function getComputedItems(): Promise<ComputedItem[]> {
       rate: decToNumber(vr.rate),
     }));
     const finalRate = finalRateOf(item.finalVendorId, vendorRates);
+    const vendorNames = new Map(vendorRates.map((vr) => [vr.vendorId, vr.vendorName]));
 
     const siteEntries: ComputedSiteEntry[] = item.siteItems
       // Site is shared with the Site Tracker module (site-tracker-plan.md
@@ -81,22 +98,27 @@ export async function getComputedItems(): Promise<ComputedItem[]> {
       .filter((si) => si.site.isActive && si.site.usedInBoq)
       .map((si) => {
         const qty = decToNumber(si.qty) ?? 0;
+        const vendorId = effectiveVendorId(si.vendorId, item.finalVendorId);
         const rate = rateForAmount({
           isLocked: si.site.isLocked,
           lockedRate: si.lockedRate,
           rateOverride: si.rateOverride,
-          finalRate,
+          finalRate: finalRateOf(vendorId, vendorRates),
         });
         const poAmount = decToNumber(si.poAmount);
         const advanceGiven = decToNumber(si.advanceGiven);
         return {
           siteId: si.siteId,
+          vendorId,
+          vendorName: vendorId ? (vendorNames.get(vendorId) ?? null) : null,
+          usesDefaultVendor: si.vendorId === null,
           qty,
           rate,
           rateOverride: decToNumber(si.rateOverride),
           amount: amountOf(qty, rate),
           hasRate: rate !== null,
           ordered: isOrdered(si),
+          notApplicable: isNotApplicable(si),
           stage: si.stage,
           remarkSize: si.remarkSize,
           poAmount,
@@ -144,15 +166,15 @@ export async function getAllSites() {
 
 /**
  * Categories are a closed, rarely-changing list (plan.md section 1) — no
- * is_active to filter on, and no Server Action ever writes db.category
- * (only the seed does). Cached with a defensive time-based
- * ceiling rather than tag-based invalidation since there's no write path to
- * invalidate against.
+ * is_active to filter on, and only createCategory (Admin) writes
+ * db.category, and it refreshes this cache by tag. The time-based ceiling is
+ * a safety net.
  */
 export const getActiveCategories = unstable_cache(
   async () => db.category.findMany({ orderBy: [{ sortOrder: "asc" }] }),
   ["active-categories"],
-  { revalidate: 3600 }
+  // Tagged so createCategory can refresh it right away (updateTag("boq-categories")).
+  { revalidate: 3600, tags: ["boq-categories"] }
 );
 
 export async function getVendorsGroupedByCategory() {

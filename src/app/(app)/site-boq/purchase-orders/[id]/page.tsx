@@ -40,6 +40,9 @@ export default async function PurchaseOrderDetailPage(props: PageProps<"/site-bo
         </div>
         <div className="flex items-center gap-2">
           <Badge variant={po.status === "ISSUED" ? "outline" : "secondary"}>{po.status}</Badge>
+          <Button nativeButton={false} variant="outline" render={<Link href={`/site-boq/tracking/${po.id}`} prefetch={false} />}>
+            Track &amp; email
+          </Button>
           <Button nativeButton={false} render={<a href={`/api/site-boq/purchase-orders/${po.id}/pdf`} target="_blank" rel="noopener noreferrer" />}>
             Download PDF
           </Button>
@@ -126,6 +129,14 @@ export default async function PurchaseOrderDetailPage(props: PageProps<"/site-bo
               </TableCell>
               <TableCell className="text-right font-medium">{formatCurrency(decToNumber(po.subtotal), 2)}</TableCell>
             </TableRow>
+            {(decToNumber(po.discountAmount) ?? 0) > 0 && (
+              <TableRow className="bg-muted/50 hover:bg-muted/50">
+                <TableCell colSpan={4} className="text-right text-muted-foreground">
+                  Discount ({decToNumber(po.discountPercent)}%)
+                </TableCell>
+                <TableCell className="text-right text-muted-foreground">- {formatCurrency(decToNumber(po.discountAmount), 2)}</TableCell>
+              </TableRow>
+            )}
             <TableRow className="bg-muted/50 hover:bg-muted/50">
               <TableCell colSpan={4} className="text-right text-muted-foreground">
                 GST ({decToNumber(po.gstPercent)}%)

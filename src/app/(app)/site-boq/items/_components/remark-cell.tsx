@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useRef } from "react";
+import { useActionState, useEffect, useRef } from "react";
 import { updateSiteItemRemark, type ActionState } from "../actions";
 
 /** plan.md section 4.3 "inline remark/size edit". See QtyCell for the submit-on-change-blur pattern. */
@@ -23,6 +23,11 @@ export function RemarkCell({
   const formRef = useRef<HTMLFormElement>(null);
   const lastSaved = useRef(remarkSize ?? "");
 
+  // Tiles rewrites the remark to "Base qty: ..." on the server; follow what was stored.
+  useEffect(() => {
+    lastSaved.current = remarkSize ?? "";
+  }, [remarkSize]);
+
   if (!editable) {
     return <span title={locked ? "Site is locked" : undefined}>{remarkSize || "—"}</span>;
   }
@@ -30,6 +35,7 @@ export function RemarkCell({
   return (
     <form ref={formRef} action={action} className="flex flex-col gap-0.5">
       <input
+        key={remarkSize ?? ""}
         type="text"
         name="remarkSize"
         defaultValue={remarkSize ?? ""}

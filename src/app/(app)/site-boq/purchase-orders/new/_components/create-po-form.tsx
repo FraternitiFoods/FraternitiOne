@@ -18,6 +18,7 @@ export function CreatePoForm({
   poDate,
   deliveryDays,
   gstPercent,
+  discountPercent,
   paymentTerms,
   disabled,
 }: {
@@ -27,6 +28,7 @@ export function CreatePoForm({
   poDate: string;
   deliveryDays: number;
   gstPercent: number;
+  discountPercent: number;
   paymentTerms: string;
   disabled?: boolean;
 }) {
@@ -42,6 +44,7 @@ export function CreatePoForm({
       <input type="hidden" name="poDate" value={poDate} />
       <input type="hidden" name="deliveryDays" value={deliveryDays} />
       <input type="hidden" name="gstPercent" value={gstPercent} />
+      <input type="hidden" name="discountPercent" value={discountPercent} />
       <input type="hidden" name="paymentTerms" value={paymentTerms} />
 
       {state?.error && (

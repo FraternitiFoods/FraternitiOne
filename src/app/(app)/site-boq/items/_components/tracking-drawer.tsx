@@ -18,6 +18,7 @@ import {
   DialogClose,
 } from "@/components/ui/dialog";
 import { formatCurrency } from "@/lib/format";
+import { STAGE_OPTIONS } from "@/lib/boq-calc";
 
 export type TrackingFields = {
   poAmount: number | null;
@@ -171,7 +172,26 @@ function TrackingDrawerContent({
         </div>
 
         <form action={action} className="grid grid-cols-2 gap-3">
-          <Field label="Stage" name="stage" defaultValue={tracking.stage} disabled={!editable || pending} title={lockTooltip} />
+          <div className="space-y-1.5">
+            <Label htmlFor="stage">Stage</Label>
+            <select
+              id="stage"
+              name="stage"
+              defaultValue={tracking.stage ?? ""}
+              disabled={!editable || pending}
+              title={lockTooltip}
+              className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm disabled:opacity-50"
+            >
+              <option value="">—</option>
+              {/* a value typed before this became a dropdown stays selectable */}
+              {tracking.stage && !(STAGE_OPTIONS as readonly string[]).includes(tracking.stage) && <option value={tracking.stage}>{tracking.stage}</option>}
+              {STAGE_OPTIONS.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
+          </div>
           <Field
             label="Follow-up"
             name="followUp"

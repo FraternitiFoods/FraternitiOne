@@ -1,6 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import { resolveOutlet } from "@/lib/rm-ids";
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { getDashboardStepTemplate } from "@/lib/dashboard-template";
@@ -113,10 +114,14 @@ export async function createWebsiteSiteInTx(
   // BOQ (the website is the source of truth; BOQ queries filter on
   // usedInBoq). Tracker steps are lazy per-site rows, so this one row is
   // all it needs; `WEB-` sourceKey as in site-boq/sites/actions.ts.
+  const outlet = await resolveOutlet(tx, input.name);
   const trackerSite = await tx.site.create({
     data: {
       sourceKey: `WEB-${randomUUID()}`,
       name: input.name,
+      brand: outlet.brand,
+      location: outlet.location,
+      outletId: outlet.outletId,
       sortOrder: input.trackerSortOrder,
       usedInBoq: true,
       usedInTracker: true,

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { rateForAmount, amountOf, finalRateOf } from "./boq-calc";
+import { rateForAmount, amountOf, finalRateOf, effectiveVendorId, isOrdered, isNotApplicable, STAGE_OPTIONS } from "./boq-calc";
 
 describe("rateForAmount — effective-rate precedence (plan.md section 3 'Rate rules')", () => {
   it("locked wins over rate_override and final rate", () => {
@@ -59,5 +59,34 @@ describe("Site lock freezes amounts (plan.md section 3 'Site lock' + milestone M
 
     expect(siteAAmountAfter).toBe(1000); // frozen — unchanged by the rate change
     expect(siteBAmountAfter).toBe(2500); // unlocked — follows the new rate
+  });
+});
+
+describe("effectiveVendorId (per-site Final Vendor)", () => {
+  it("uses the site's own vendor, else the item default", () => {
+    expect(effectiveVendorId("site-v", "item-v")).toBe("site-v");
+    expect(effectiveVendorId(null, "item-v")).toBe("item-v");
+    expect(effectiveVendorId(undefined, null)).toBeNull();
+  });
+  it("a site vendor with a different rate changes only that site's rate", () => {
+    const rates = [
+      { vendorId: "a", rate: 100 },
+      { vendorId: "b", rate: 80 },
+    ];
+    expect(finalRateOf(effectiveVendorId(null, "a"), rates)).toBe(100);
+    expect(finalRateOf(effectiveVendorId("b", "a"), rates)).toBe(80);
+    expect(finalRateOf(effectiveVendorId("c", "a"), rates)).toBeNull(); // chosen vendor has no rate -> missing, not the default's
+  });
+});
+
+describe("Stage rules (sheet Site Dashboard)", () => {
+  it("ordered = PO Raised / Ordered / Dispatched / Delivered only", () => {
+    for (const stage of ["PO Raised", "Ordered", "Dispatched", "Delivered", "ordered"]) expect(isOrdered({ stage })).toBe(true);
+    for (const stage of ["Not Ordered", "Nahi jaata", "", null, "random"]) expect(isOrdered({ stage })).toBe(false);
+  });
+  it("Nahi jaata is not applicable and offered in the dropdown", () => {
+    expect(isNotApplicable({ stage: "Nahi jaata" })).toBe(true);
+    expect(isNotApplicable({ stage: "Ordered" })).toBe(false);
+    expect(STAGE_OPTIONS).toContain("Nahi jaata");
   });
 });

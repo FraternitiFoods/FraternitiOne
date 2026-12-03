@@ -51,7 +51,7 @@ async function setSetting(key: string, value: string) {
   await db.appSetting.upsert({ where: { key }, update: { value }, create: { key, value } });
 }
 
-const TOUCHED_SETTINGS = ["mode", "poNumberPrefix", "companyName", "signatoryName"] as const;
+const TOUCHED_SETTINGS = ["mode", "poNumberPrefix", "companyName", "signatoryName", "idCounters"] as const;
 
 async function main() {
   // Remember every setting this script changes so `finally` puts the DB back exactly as found.
@@ -125,7 +125,7 @@ async function main() {
     const createdRow = page.locator("tr", { hasText: "New" });
     check("The newly created row is tagged 'New'", (await createdRow.count()) === 1);
     const poNumberText = (await createdRow.locator("td").first().innerText()).trim();
-    check("PO number matches the configured prefix/year format", /^FF-PO-\d{4}-\d{4}/.test(poNumberText));
+    check("PO number is in the financial-year format FF/PO/<yy-yy>/<NNNN>", /^FF\/PO\/\d{2}-\d{2}\/\d{4}/.test(poNumberText));
     check("List row shows the correct grand total", (await createdRow.innerText()).includes("6,277.60"));
 
     // ---- Search by the PO number. ----

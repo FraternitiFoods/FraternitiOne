@@ -74,7 +74,7 @@ export default async function SiteViewPage(props: PageProps<"/site-boq/site-view
     for (const entry of item.siteEntries) {
       const site = siteAgg.get(entry.siteId);
       if (site) {
-        if (entry.qty > 0) {
+        if (entry.qty > 0 && !entry.notApplicable) {
           site.itemsCount += 1;
           if (!entry.hasRate) site.ratesMissing += 1;
           if (entry.ordered) site.ordered += 1;
@@ -86,7 +86,7 @@ export default async function SiteViewPage(props: PageProps<"/site-boq/site-view
       if (entry.siteId === selectedSite.id) {
         const cat = categoryAgg.get(item.categoryId);
         if (cat) {
-          if (entry.qty > 0) {
+          if (entry.qty > 0 && !entry.notApplicable) {
             cat.itemsCount += 1;
             if (!entry.hasRate) cat.ratesMissing += 1;
             if (entry.ordered) cat.ordered += 1;
@@ -104,7 +104,7 @@ export default async function SiteViewPage(props: PageProps<"/site-boq/site-view
 
   const pendingRows = items.flatMap((item) => {
     const entry = item.siteEntries.find((e) => e.siteId === selectedSite.id);
-    if (!entry || entry.qty <= 0) return [];
+    if (!entry || entry.qty <= 0 || entry.notApplicable) return [];
     if (entry.hasRate && entry.ordered) return []; // only items missing a rate or not yet ordered
     if (pendingCategory !== "all" && item.categoryId !== pendingCategory) return [];
     if (pendingStatus === "no-rate" && entry.hasRate) return [];

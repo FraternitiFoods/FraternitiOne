@@ -1,44 +1,31 @@
 import "server-only";
 
 import { db } from "@/lib/db";
+import type { PoSerialFloor } from "@/lib/app-settings";
+import { financialYearOf, formatPoNumber, parsePoSerial, normalizePoPrefix } from "@/lib/po-number-format";
 
-const RUNNING_NUMBER_DIGITS = 4;
-
-/** plan.md section 4.5 default format: `<prefix>-<YYYY>-<NNNN>`. */
-export function formatPoNumber(prefix: string, year: number, runningNumber: number): string {
-  return `${prefix}-${year}-${String(runningNumber).padStart(RUNNING_NUMBER_DIGITS, "0")}`;
-}
+export { financialYearOf, formatPoNumber, parsePoSerial, normalizePoPrefix };
 
 /**
- * Parses the running-number suffix out of a PO number matching
- * `<prefix>-<year>-NNNN`, or null if it doesn't match (a different
- * prefix/year, or a non-numeric suffix).
+ * Next serial for this prefix + financial year (sheet poConfirm): one more than
+ * the highest serial already issued for that FY, restarting at 0001 every
+ * April. `floor` is the last number the sheet had already used (confirmed by a
+ * human at import time) so the website continues after it instead of
+ * restarting at 0001 for the current FY.
+ *
+ * Derived from the highest existing `PurchaseOrder.poNumber` instead of a
+ * separate counter row (no extra state to keep in sync); a unique constraint
+ * on `poNumber` still catches a rare simultaneous create and
+ * createPurchaseOrders retries by recomputing this.
  */
-export function parseRunningNumber(poNumber: string, prefix: string, year: number): number | null {
-  const expectedStart = `${prefix}-${year}-`;
-  if (!poNumber.startsWith(expectedStart)) return null;
-  const suffix = poNumber.slice(expectedStart.length);
-  if (!/^\d+$/.test(suffix)) return null;
-  return Number(suffix);
-}
-
-/**
- * Next running number for this prefix+year, derived from the highest existing
- * `PurchaseOrder.poNumber` rather than a separate counter row — numbers
- * naturally restart at 1 each year, or whenever the prefix is changed in
- * Settings, with no extra state to keep in sync. Low write concurrency
- * (a handful of office staff) makes this safe without row locking; a unique
- * constraint on `poNumber` still catches the rare simultaneous-create race,
- * and createPurchaseOrders retries by recomputing this on conflict.
- */
-export async function nextPoRunningNumber(prefix: string, year: number): Promise<number> {
+export async function nextPoSerial(prefix: string, fy: string, floor: PoSerialFloor | null): Promise<number> {
   const existing = await db.purchaseOrder.findMany({
-    where: { poNumber: { startsWith: `${prefix}-${year}-` } },
+    where: { poNumber: { startsWith: `${prefix}/${fy}/` } },
     select: { poNumber: true },
   });
-  let max = 0;
+  let max = floor && floor.fy === fy ? floor.serial : 0;
   for (const { poNumber } of existing) {
-    const n = parseRunningNumber(poNumber, prefix, year);
+    const n = parsePoSerial(poNumber, prefix, fy);
     if (n !== null && n > max) max = n;
   }
   return max + 1;

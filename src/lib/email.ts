@@ -18,7 +18,7 @@ function getFrom(): string {
   return from;
 }
 
-function getAppUrl(): string {
+export function getAppUrl(): string {
   if (process.env.APP_URL) return process.env.APP_URL;
   // Vercel sets this per-deployment (prod and previews alike) but without a
   // scheme, so preview links still resolve to the deployment they were sent
@@ -70,6 +70,33 @@ export async function sendPasswordSetupEmail(params: {
   // unverified domain, etc.) — it never rejects the promise. Without this
   // check, callers' try/catch never fires and a failed send looks identical
   // to a successful one.
+  if (error) {
+    throw new Error(`Resend failed to send (${error.name}): ${error.message}`);
+  }
+}
+
+/**
+ * Generic send used by the PO / tracking mails (po-mail.ts decides whether to
+ * really send or only log, per the `emailMode` setting). Throws on any
+ * Resend failure so the caller can record it.
+ */
+export async function sendEmail(params: {
+  to: string[];
+  cc?: string[];
+  subject: string;
+  text: string;
+  html: string;
+  attachments?: { filename: string; content: Buffer }[];
+}): Promise<void> {
+  const { error } = await getClient().emails.send({
+    from: getFrom(),
+    to: params.to,
+    cc: params.cc && params.cc.length ? params.cc : undefined,
+    subject: params.subject,
+    text: params.text,
+    html: params.html,
+    attachments: params.attachments,
+  });
   if (error) {
     throw new Error(`Resend failed to send (${error.name}): ${error.message}`);
   }

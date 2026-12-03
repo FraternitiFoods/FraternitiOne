@@ -9,7 +9,8 @@ import { writeAuditEvent } from "@/lib/audit";
 import { canEditSites, canLockSite } from "@/lib/permissions";
 import { checkModeAllowsWrite } from "@/lib/site-boq-write-guard";
 import { ensureOpsBoqRows } from "@/lib/ops-boq-ensure";
-import { decToNumber, finalRateOf, rateForAmount } from "@/lib/boq-calc";
+import { resolveOutlet } from "@/lib/rm-ids";
+import { decToNumber, effectiveVendorId, finalRateOf, rateForAmount } from "@/lib/boq-calc";
 
 export type ActionState = { error?: string; success?: boolean } | undefined;
 
@@ -25,6 +26,9 @@ const SiteSchema = z.object({
   shortCode: nullableTextSchema,
   openingDate: nullableTextSchema,
   note: nullableTextSchema,
+  // Create only: brand + location make the Outlet ID (BRAND-LOCATION). Both blank = derive from the name, like the sheet.
+  brand: nullableTextSchema,
+  location: nullableTextSchema,
 });
 
 function revalidateBoqPages() {
@@ -60,6 +64,8 @@ export async function createSite(_prevState: ActionState, formData: FormData): P
     shortCode: formData.get("shortCode"),
     openingDate: formData.get("openingDate"),
     note: formData.get("note"),
+    brand: formData.get("brand"),
+    location: formData.get("location"),
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
   const data = parsed.data;
@@ -73,8 +79,19 @@ export async function createSite(_prevState: ActionState, formData: FormData): P
   const sourceKey = `WEB-${randomUUID()}`;
 
   await db.$transaction(async (tx) => {
+    // Outlet ID = BRAND-LOCATION in full, allocated here and never changed afterwards (rename keeps it).
+    const outlet = await resolveOutlet(tx, data.name, { brand: data.brand, location: data.location });
     const created = await tx.site.create({
-      data: { sourceKey, name: data.name, shortCode: data.shortCode, openingDate, note: data.note },
+      data: {
+        sourceKey,
+        name: data.name,
+        shortCode: data.shortCode,
+        openingDate,
+        note: data.note,
+        brand: outlet.brand,
+        location: outlet.location,
+        outletId: outlet.outletId,
+      },
     });
 
     // Operations BOQ: the 11 fixed rows, in this same transaction (idempotent).
@@ -85,7 +102,13 @@ export async function createSite(_prevState: ActionState, formData: FormData): P
       entityType: "Site",
       entityId: created.id,
       action: "CREATE",
-      newValue: { name: data.name, shortCode: data.shortCode, openingDate: data.openingDate, note: data.note },
+      newValue: {
+        name: data.name,
+        shortCode: data.shortCode,
+        openingDate: data.openingDate,
+        note: data.note,
+        outletId: outlet.outletId,
+      },
       reference: "Created via Site BOQ site management",
     });
   });
@@ -215,7 +238,7 @@ export async function lockSite(
   await db.$transaction(async (tx) => {
     for (const si of siteItems) {
       const vendorRates = si.item.vendorRates.map((vr) => ({ vendorId: vr.vendorId, rate: decToNumber(vr.rate) }));
-      const finalRate = finalRateOf(si.item.finalVendorId, vendorRates);
+      const finalRate = finalRateOf(effectiveVendorId(si.vendorId, si.item.finalVendorId), vendorRates);
       const effectiveRate = rateForAmount({
         isLocked: false,
         lockedRate: null,

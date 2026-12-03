@@ -23,10 +23,13 @@ export async function seedCategories(db: PrismaClient): Promise<number> {
 
 export async function seedAppSettings(db: PrismaClient): Promise<string> {
   for (const key of APP_SETTING_KEYS) {
+    const value = DEFAULT_APP_SETTINGS[key];
+    // A null default (e.g. poSerialFloor) means "no row" — getAppSettings() falls back to the default anyway.
+    if (value === null) continue;
     await db.appSetting.upsert({
       where: { key },
       update: {},
-      create: { key, value: DEFAULT_APP_SETTINGS[key] },
+      create: { key, value },
     });
   }
   return DEFAULT_APP_SETTINGS.mode;

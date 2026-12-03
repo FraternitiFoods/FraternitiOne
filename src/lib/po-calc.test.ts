@@ -2,9 +2,13 @@ import { describe, it, expect } from "vitest";
 import { buildPoLineCandidates, poTotals, resolveSelectedVendorIds, buildPoPreviews } from "./po-calc";
 import type { ComputedItem, ComputedSiteEntry } from "./boq-data";
 
-const EMPTY_SITE_ENTRY_FIELDS: Omit<ComputedSiteEntry, "siteId" | "qty" | "rate" | "amount" | "hasRate"> = {
+const EMPTY_SITE_ENTRY_FIELDS: Omit<
+  ComputedSiteEntry,
+  "siteId" | "qty" | "rate" | "amount" | "hasRate" | "vendorId" | "vendorName" | "usesDefaultVendor"
+> = {
   rateOverride: null,
   ordered: false,
+  notApplicable: false,
   stage: null,
   remarkSize: null,
   poAmount: null,
@@ -22,6 +26,8 @@ function makeItem(params: {
   id: string;
   categoryId: string;
   finalVendorId: string | null;
+  /** The site's own Final Vendor; undefined = follows the item default. */
+  siteVendorId?: string | null;
   siteId: string;
   qty: number;
   rate: number | null;
@@ -42,6 +48,9 @@ function makeItem(params: {
       {
         ...EMPTY_SITE_ENTRY_FIELDS,
         siteId: params.siteId,
+        vendorId: params.siteVendorId ?? params.finalVendorId,
+        vendorName: null,
+        usesDefaultVendor: params.siteVendorId === undefined,
         qty: params.qty,
         rate: params.rate,
         amount,
@@ -72,6 +81,15 @@ describe("buildPoLineCandidates (plan.md section 4.5: qty > 0, matching final ve
     expect(lines.map((l) => l.itemId).sort()).toEqual(["A", "B", "C-no-rate"]);
   });
 
+  it("uses the site's own vendor (per-site Final Vendor) instead of the item default", () => {
+    const perSite: ComputedItem[] = [
+      makeItem({ id: "G", categoryId: CATEGORY, finalVendorId: VENDOR, siteVendorId: OTHER_VENDOR, siteId: SITE, qty: 2, rate: 10 }),
+      makeItem({ id: "H", categoryId: CATEGORY, finalVendorId: OTHER_VENDOR, siteVendorId: VENDOR, siteId: SITE, qty: 4, rate: 10 }),
+    ];
+    expect(buildPoLineCandidates({ items: perSite, siteId: SITE, vendorId: VENDOR }).map((l) => l.itemId)).toEqual(["H"]);
+    expect(buildPoLineCandidates({ items: perSite, siteId: SITE, vendorId: OTHER_VENDOR }).map((l) => l.itemId)).toEqual(["G"]);
+  });
+
   it("includes a qty > 0 line even with a missing rate, amount 0 (plan.md section 6.5 — still shown, just flagged)", () => {
     const lines = buildPoLineCandidates({ items, siteId: SITE, vendorId: VENDOR });
     const noRateLine = lines.find((l) => l.itemId === "C-no-rate")!;
@@ -93,6 +111,20 @@ describe("poTotals — one site + category + vendor sums correctly with 18% GST"
     expect(totals.subtotal).toBe(6202.5);
     expect(totals.gstAmount).toBe(1116.45);
     expect(totals.total).toBe(7318.95);
+    expect(totals.discountAmount).toBe(0);
+  });
+
+  it("takes the discount % off the subtotal first and charges GST on what is left (sheet J22)", () => {
+    const totals = poTotals([{ amount: 10000 }], 18, 10);
+    expect(totals.subtotal).toBe(10000);
+    expect(totals.discountAmount).toBe(1000);
+    expect(totals.gstAmount).toBe(1620); // 18% of 9000
+    expect(totals.total).toBe(10620);
+  });
+
+  it("clamps an out-of-range discount to 0..100", () => {
+    expect(poTotals([{ amount: 100 }], 18, -5).discountAmount).toBe(0);
+    expect(poTotals([{ amount: 100 }], 18, 150).total).toBe(0);
   });
 });
 

@@ -60,6 +60,8 @@ export default async function NewPurchaseOrderPage(props: PageProps<"/site-boq/p
   const deliveryDays = Number.isFinite(deliveryDaysRaw) ? deliveryDaysRaw : settings.defaultDeliveryDays;
   const gstPercentRaw = typeof searchParams.gstPercent === "string" ? Number(searchParams.gstPercent) : NaN;
   const gstPercent = Number.isFinite(gstPercentRaw) ? gstPercentRaw : settings.defaultGstPercent;
+  const discountRaw = typeof searchParams.discountPercent === "string" ? Number(searchParams.discountPercent) : NaN;
+  const discountPercent = Number.isFinite(discountRaw) ? Math.min(100, Math.max(0, discountRaw)) : 0;
   const paymentTerms =
     typeof searchParams.paymentTerms === "string" && searchParams.paymentTerms
       ? searchParams.paymentTerms
@@ -70,7 +72,7 @@ export default async function NewPurchaseOrderPage(props: PageProps<"/site-boq/p
 
   const items = (await getComputedItems()).filter((item) => item.categoryId === selectedCategory.id);
   const previews =
-    selectedVendors.length > 0 ? buildPoPreviews({ items, siteId: selectedSite.id, vendors: selectedVendors, gstPercent }) : [];
+    selectedVendors.length > 0 ? buildPoPreviews({ items, siteId: selectedSite.id, vendors: selectedVendors, gstPercent, discountPercent }) : [];
 
   const companySnapshot = {
     name: settings.companyName,
@@ -127,6 +129,10 @@ export default async function NewPurchaseOrderPage(props: PageProps<"/site-boq/p
           <div className="space-y-1">
             <Label htmlFor="gstPercent">GST %</Label>
             <Input id="gstPercent" name="gstPercent" type="number" min={0} max={100} step="0.01" defaultValue={gstPercent} className="w-24" />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="discountPercent">Discount %</Label>
+            <Input id="discountPercent" name="discountPercent" type="number" min={0} max={100} step="0.01" defaultValue={discountPercent} className="w-24" />
           </div>
         </div>
 
@@ -210,6 +216,14 @@ export default async function NewPurchaseOrderPage(props: PageProps<"/site-boq/p
                       </TableCell>
                       <TableCell className="text-right font-medium">{formatCurrency(preview.totals.subtotal, 2)}</TableCell>
                     </TableRow>
+                    {preview.totals.discountAmount > 0 && (
+                      <TableRow className="bg-muted/50 hover:bg-muted/50">
+                        <TableCell colSpan={4} className="text-right text-muted-foreground">
+                          Discount ({discountPercent}%)
+                        </TableCell>
+                        <TableCell className="text-right text-muted-foreground">- {formatCurrency(preview.totals.discountAmount, 2)}</TableCell>
+                      </TableRow>
+                    )}
                     <TableRow className="bg-muted/50 hover:bg-muted/50">
                       <TableCell colSpan={4} className="text-right text-muted-foreground">
                         GST ({gstPercent}%)
@@ -236,6 +250,7 @@ export default async function NewPurchaseOrderPage(props: PageProps<"/site-boq/p
               poDate={poDate}
               deliveryDays={deliveryDays}
               gstPercent={gstPercent}
+              discountPercent={discountPercent}
               paymentTerms={paymentTerms}
             />
             {anyMissing && <Badge variant="outline">Will still generate — missing fields will be marked on the PDF</Badge>}

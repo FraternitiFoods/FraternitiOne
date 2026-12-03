@@ -61,3 +61,7 @@ operations-boq-handoff.md
 
 # Local design reference material — not source.
 design-reference/
+
+# RM seed handoff (contains the live sheet script with hardcoded addresses, and exported business data)
+/rm-sheet-script/
+/rm_seed/

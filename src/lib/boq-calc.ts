@@ -19,6 +19,18 @@ export function decToNumber(
 }
 
 /**
+ * The vendor whose rate applies to one site's line: the site's own choice
+ * (the sheet's per-site Final Vendor) if it has one, otherwise the item's
+ * default vendor (`Item.finalVendorId`).
+ */
+export function effectiveVendorId(
+  siteVendorId: string | null | undefined,
+  itemFinalVendorId: string | null
+): string | null {
+  return siteVendorId ?? itemFinalVendorId;
+}
+
+/**
  * final_rate(item) (plan.md section 3): the chosen final vendor's rate, or
  * null if there's no final vendor or that vendor's rate is missing/0 — 0 is
  * never a real price.
@@ -55,12 +67,27 @@ export function amountOf(qty: number, rate: number | null): number {
 }
 
 /**
- * Placeholder "Ordered / Not ordered" rule (plan.md section 6.2) until the
- * sheet owner confirms the real one (section 9): stage non-empty or
- * po_link non-empty.
+ * Stage values from the sheet's Site Dashboard (SD_STAGES). "Ordered" means the
+ * Stage is one of the four ordered stages; "Nahi jaata" marks an item that
+ * doesn't go to this site and is left out of every count and pending list.
  */
-export function isOrdered(siteItem: { stage: string | null; poLink: string | null }): boolean {
-  return Boolean(siteItem.stage?.trim()) || Boolean(siteItem.poLink?.trim());
+export const STAGE_NOT_APPLICABLE = "Nahi jaata";
+export const ORDERED_STAGES = ["PO Raised", "Ordered", "Dispatched", "Delivered"] as const;
+export const STAGE_OPTIONS = ["Not Ordered", ...ORDERED_STAGES, STAGE_NOT_APPLICABLE] as const;
+
+function normStage(stage: string | null | undefined): string {
+  return (stage ?? "").trim().toLowerCase();
+}
+
+/** Ordered = Stage is PO Raised / Ordered / Dispatched / Delivered (sheet SD_ORDERED). A PO link alone no longer counts. */
+export function isOrdered(siteItem: { stage: string | null }): boolean {
+  const s = normStage(siteItem.stage);
+  return ORDERED_STAGES.some((o) => o.toLowerCase() === s);
+}
+
+/** Stage "Nahi jaata": this item is not going to this site. */
+export function isNotApplicable(siteItem: { stage: string | null }): boolean {
+  return normStage(siteItem.stage) === STAGE_NOT_APPLICABLE.toLowerCase();
 }
 
 /**

@@ -21,11 +21,34 @@ export const APP_SETTING_KEYS = [
   "urgentDays",
   "soonDays",
   "poNumberPrefix",
+  // RM seed blueprint (2026-12-02)
+  "siteBrands",
+  "idCounters",
+  "emailMode",
+  "poSerialFloor",
+  "trackDispatcherName",
+  "trackDispatcherEmail",
+  "trackFollowUpEmail",
+  "trackCc",
+  "trackSupervisors",
+  "trackLinkDays",
 ] as const;
 
 export type AppSettingKey = (typeof APP_SETTING_KEYS)[number];
 
 export type ImportMode = "SHEET_LIVE" | "WEBSITE_LIVE";
+
+/** LOG_ONLY (default): every outgoing PO/tracking email is only written to NotificationLog, never sent. An Admin switches to LIVE. */
+export type EmailMode = "LOG_ONLY" | "LIVE";
+
+/** Last PO serial already used in the sheet for a financial year ("26-27"): the website continues after it. */
+export type PoSerialFloor = { fy: string; serial: number };
+
+/** Monotonic counters so vendor / category-vendor codes are never reused, even if a row is deleted. */
+export type IdCounters = { vendor: number; categoryVendor: Record<string, number> };
+
+/** Site -> supervisor who gets the receiving-form link (sheet "PO Track Settings" rows 7+). Editable by Admin; never hard-coded. */
+export type TrackSupervisor = { siteId: string; name: string; emails: string[] };
 
 export type AppSettingsValues = {
   mode: ImportMode;
@@ -44,6 +67,18 @@ export type AppSettingsValues = {
   soonDays: number;
   /** PO numbering (plan.md section 4.5): "configurable prefix + running number," default format `<prefix>-<YYYY>-<NNNN>`. The real prefix/format still needs founder confirmation (section 9). */
   poNumberPrefix: string;
+  /** Brands offered when creating a site (Outlet ID = BRAND-LOCATION). */
+  siteBrands: string[];
+  idCounters: IdCounters;
+  emailMode: EmailMode;
+  poSerialFloor: PoSerialFloor | null;
+  trackDispatcherName: string;
+  trackDispatcherEmail: string;
+  trackFollowUpEmail: string;
+  trackCc: string[];
+  trackSupervisors: TrackSupervisor[];
+  /** How many days a dispatch/receiving form link stays valid. */
+  trackLinkDays: number;
 };
 
 /**
@@ -70,7 +105,17 @@ export const DEFAULT_APP_SETTINGS: AppSettingsValues = {
   ],
   urgentDays: 7,
   soonDays: 30,
-  poNumberPrefix: "FF-PO",
+  poNumberPrefix: "FF/PO",
+  siteBrands: ["TULSI", "BLINKK", "BLINK", "PAVITRA", "MADURAI"],
+  idCounters: { vendor: 0, categoryVendor: {} },
+  emailMode: "LOG_ONLY",
+  poSerialFloor: null,
+  trackDispatcherName: "",
+  trackDispatcherEmail: "",
+  trackFollowUpEmail: "",
+  trackCc: [],
+  trackSupervisors: [],
+  trackLinkDays: 30,
 };
 
 function isAppSettingKey(key: string): key is AppSettingKey {

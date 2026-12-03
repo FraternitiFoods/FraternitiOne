@@ -10,7 +10,7 @@ import { checkModeAllowsWrite } from "@/lib/site-boq-write-guard";
 import { getAppSettings } from "@/lib/app-settings";
 import { getComputedItems } from "@/lib/boq-data";
 import { buildPoPreviews, resolveSelectedVendorIds } from "@/lib/po-calc";
-import { nextPoRunningNumber, formatPoNumber } from "@/lib/po-number";
+import { financialYearOf, formatPoNumber, nextPoSerial, normalizePoPrefix } from "@/lib/po-number";
 
 export type ActionState = { error?: string } | undefined;
 
@@ -21,6 +21,10 @@ const CreatePoSchema = z.object({
   deliveryDays: z.coerce.number().int().min(0, "Delivery days can't be negative."),
   gstPercent: z.coerce.number().min(0, "GST % can't be negative.").max(100, "GST % can't exceed 100."),
   paymentTerms: z.string().trim().min(1, "Payment terms are required."),
+  discountPercent: z.preprocess(
+    (v) => (v === null || (typeof v === "string" && v.trim() === "") ? 0 : v),
+    z.coerce.number().min(0, "Discount % can't be negative.").max(100, "Discount % can't exceed 100.")
+  ),
 });
 
 /**
@@ -55,6 +59,7 @@ export async function createPurchaseOrders(_prevState: ActionState, formData: Fo
     deliveryDays: formData.get("deliveryDays"),
     gstPercent: formData.get("gstPercent"),
     paymentTerms: formData.get("paymentTerms"),
+    discountPercent: formData.get("discountPercent"),
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
   const data = parsed.data;
@@ -86,7 +91,7 @@ export async function createPurchaseOrders(_prevState: ActionState, formData: Fo
     .filter((v): v is NonNullable<typeof v> => Boolean(v));
 
   const items = (await getComputedItems()).filter((item) => item.categoryId === data.categoryId);
-  const previews = buildPoPreviews({ items, siteId: data.siteId, vendors: selectedVendors, gstPercent: data.gstPercent });
+  const previews = buildPoPreviews({ items, siteId: data.siteId, vendors: selectedVendors, gstPercent: data.gstPercent, discountPercent: data.discountPercent });
   if (previews.length === 0) {
     return { error: "No items with qty > 0 found for the selected vendor(s) in this site and category." };
   }
@@ -108,9 +113,10 @@ export async function createPurchaseOrders(_prevState: ActionState, formData: Fo
   // once and shared across whichever vendor's lines include that item.
   const itemIds = [...new Set(previews.flatMap((p) => p.lines.map((line) => line.itemId)))];
   const photos = itemIds.length
-    ? await db.itemPhoto.findMany({ where: { itemId: { in: itemIds }, sortOrder: 0 }, select: { itemId: true, storageKey: true } })
+    ? await db.itemPhoto.findMany({ where: { itemId: { in: itemIds }, sortOrder: 0 }, select: { itemId: true, storageKey: true, url: true } })
     : [];
-  const photoByItemId = new Map(photos.map((p) => [p.itemId, p.storageKey]));
+  // A Cloudinary photo is snapshotted as its https URL; a legacy B2 photo as its storage key (po-pdf handles both).
+  const photoByItemId = new Map(photos.map((p) => [p.itemId, p.url ?? p.storageKey]));
 
   const createdIds: string[] = [];
   const MAX_ATTEMPTS = 5;
@@ -118,13 +124,15 @@ export async function createPurchaseOrders(_prevState: ActionState, formData: Fo
     // A fresh running-number base is recomputed on every attempt — if a
     // concurrent create claimed the number in between, retrying here picks
     // up the number it actually used instead of colliding again.
-    const startingNumber = await nextPoRunningNumber(settings.poNumberPrefix, poDate.getFullYear());
+    const poPrefix = normalizePoPrefix(settings.poNumberPrefix);
+    const fy = financialYearOf(poDate);
+    const startingNumber = await nextPoSerial(poPrefix, fy, settings.poSerialFloor);
     try {
       await db.$transaction(async (tx) => {
         createdIds.length = 0;
         for (const [index, preview] of previews.entries()) {
           const vendor = vendorsById.get(preview.vendorId)!;
-          const poNumber = formatPoNumber(settings.poNumberPrefix, poDate.getFullYear(), startingNumber + index);
+          const poNumber = formatPoNumber(poPrefix, fy, startingNumber + index);
           const created = await tx.purchaseOrder.create({
             data: {
               poNumber,
@@ -136,6 +144,8 @@ export async function createPurchaseOrders(_prevState: ActionState, formData: Fo
               deliveryDays: data.deliveryDays,
               paymentTerms: data.paymentTerms,
               gstPercent: data.gstPercent,
+              discountPercent: data.discountPercent,
+              discountAmount: preview.totals.discountAmount,
               subtotal: preview.totals.subtotal,
               gstAmount: preview.totals.gstAmount,
               total: preview.totals.total,
@@ -149,7 +159,7 @@ export async function createPurchaseOrders(_prevState: ActionState, formData: Fo
                 phone: vendor.phone,
                 email: vendor.email,
               },
-              siteSnapshot: { name: site.name, shortCode: site.shortCode, note: site.note },
+              siteSnapshot: { name: site.name, shortCode: site.shortCode, note: site.note, outletId: site.outletId },
               termsSnapshot,
               lines: {
                 create: preview.lines.map((line) => ({

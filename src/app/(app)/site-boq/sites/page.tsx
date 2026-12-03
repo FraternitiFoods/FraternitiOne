@@ -43,7 +43,7 @@ export default async function SitesPage(props: PageProps<"/site-boq/sites">) {
 
       <div className="flex items-center justify-between gap-2">
         <SearchBox paramName="q" defaultValue={q} placeholder="Search sites…" />
-        {editable && <SiteFormDialog trigger={<Button size="sm">Add site</Button>} />}
+        {editable && <SiteFormDialog brands={settings.siteBrands} trigger={<Button size="sm">Add site</Button>} />}
       </div>
 
       <div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
@@ -51,6 +51,7 @@ export default async function SitesPage(props: PageProps<"/site-boq/sites">) {
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>Name</TableHead>
+              <TableHead>Outlet ID</TableHead>
               <TableHead>Short code</TableHead>
               <TableHead>Opening date</TableHead>
               <TableHead>Note</TableHead>
@@ -61,7 +62,7 @@ export default async function SitesPage(props: PageProps<"/site-boq/sites">) {
           <TableBody>
             {visibleSites.length === 0 && (
               <TableRow>
-                <TableCell colSpan={showActions ? 6 : 5} className="text-center text-sm text-muted-foreground">
+                <TableCell colSpan={showActions ? 7 : 6} className="text-center text-sm text-muted-foreground">
                   No sites match &quot;{q}&quot;.
                 </TableCell>
               </TableRow>
@@ -72,6 +73,7 @@ export default async function SitesPage(props: PageProps<"/site-boq/sites">) {
                   {site.name}
                   <SiteLockBadge locked={site.isLocked} />
                 </TableCell>
+                <TableCell className="font-mono text-xs text-muted-foreground">{site.outletId || "—"}</TableCell>
                 <TableCell className="text-muted-foreground">{site.shortCode || "—"}</TableCell>
                 <TableCell className="text-muted-foreground">{formatDate(site.openingDate)}</TableCell>
                 <TableCell className="text-muted-foreground">{site.note || "—"}</TableCell>

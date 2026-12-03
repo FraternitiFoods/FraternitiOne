@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useRef } from "react";
+import { useActionState, useEffect, useRef } from "react";
 import { updateSiteItemQty, type ActionState } from "../actions";
 import { cn } from "cn";
 
@@ -32,6 +32,12 @@ export function QtyCell({
   const formRef = useRef<HTMLFormElement>(null);
   const lastSaved = useRef(qty);
 
+  // The server can store a different qty than was typed (Tiles +10%, size -> qty); follow it so a later blur
+  // doesn't see "changed" and re-save (which would compound the +10%).
+  useEffect(() => {
+    lastSaved.current = qty;
+  }, [qty]);
+
   if (!editable) {
     return (
       <span
@@ -46,6 +52,7 @@ export function QtyCell({
   return (
     <form ref={formRef} action={action} className="flex flex-col items-end gap-0.5">
       <input
+        key={qty}
         type="number"
         name="qty"
         min={0}

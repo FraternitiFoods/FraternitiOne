@@ -7,6 +7,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@
 import { SiteBoqSubNav } from "../_components/sub-nav";
 import { SearchBox } from "../_components/search-box";
 import { VendorEditDialog } from "./_components/vendor-edit-dialog";
+import { VendorCreateDialog } from "./_components/vendor-create-dialog";
 
 /** plan.md section 4.4 — Vendors, grouped by category. Contact details are Admin-editable in either mode. */
 export default async function VendorsPage(props: PageProps<"/site-boq/vendors">) {
@@ -32,7 +33,15 @@ export default async function VendorsPage(props: PageProps<"/site-boq/vendors">)
       <PageHeader title="Site BOQ" subtitle="Rate sheet, quantities and purchase orders." isFranchisee={false} />
       <SiteBoqSubNav active="vendors" />
 
-      <SearchBox paramName="q" defaultValue={q} placeholder="Search vendors…" />
+      <div className="flex items-center justify-between gap-2">
+        <SearchBox paramName="q" defaultValue={q} placeholder="Search vendors…" />
+        {editable && (
+          <VendorCreateDialog
+            categories={categories.map((c) => ({ id: c.id, displayName: c.displayName }))}
+            trigger={<Button size="sm">Add vendor</Button>}
+          />
+        )}
+      </div>
 
       <div className="space-y-6">
         {categories.map((category) => {
@@ -65,7 +74,10 @@ export default async function VendorsPage(props: PageProps<"/site-boq/vendors">)
                     )}
                     {categoryVendors.map((vendor) => (
                       <TableRow key={vendor.id}>
-                        <TableCell className="font-medium">{vendor.name}</TableCell>
+                        <TableCell className="font-medium">
+                          {vendor.name}
+                          {vendor.code && <span className="ml-2 font-mono text-xs font-normal text-muted-foreground">{vendor.code}</span>}
+                        </TableCell>
                         <TableCell className="text-muted-foreground">{vendor.address || "—"}</TableCell>
                         <TableCell className="text-muted-foreground">{vendor.gstin || "—"}</TableCell>
                         <TableCell className="text-muted-foreground">{vendor.phone || "—"}</TableCell>

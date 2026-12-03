@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { formatCurrency, formatNumber } from "@/lib/format";
+import { cloudinaryThumb } from "@/lib/cloudinary-url";
 import { SiteBoqSubNav } from "../_components/sub-nav";
 import { QuerySelect } from "../_components/query-select";
 import { SearchBox } from "../_components/search-box";
@@ -16,6 +17,9 @@ import { QtyCell } from "./_components/qty-cell";
 import { RemarkCell } from "./_components/remark-cell";
 import { TrackingDrawer, type TrackingFields } from "./_components/tracking-drawer";
 import { ItemFormDialog } from "./_components/item-form-dialog";
+import { VendorCell } from "./_components/vendor-cell";
+import { CategoryCreateDialog } from "./_components/category-create-dialog";
+import { PhotoThumb } from "./_components/photo-thumb";
 
 const EMPTY_TRACKING: TrackingFields = {
   poAmount: null,
@@ -69,6 +73,13 @@ export default async function ItemsPage(props: PageProps<"/site-boq/items">) {
   });
   const categoryVendors = categoryVendorRows.map((cv) => cv.vendor).sort((a, b) => a.name.localeCompare(b.name));
 
+  // Item photos (Cloudinary): first photo per item in this category only. Legacy B2-only photos have no public URL and are skipped.
+  const photoRows = await db.itemPhoto.findMany({
+    where: { sortOrder: 0, url: { not: null }, item: { categoryId: selectedCategory.id } },
+    select: { itemId: true, url: true },
+  });
+  const photoUrlByItemId = new Map(photoRows.map((p) => [p.itemId, p.url as string]));
+
   const categoryItems = items
     .filter((item) => item.categoryId === selectedCategory.id)
     .filter((item) => !q || item.name.toLowerCase().includes(q));
@@ -98,6 +109,8 @@ export default async function ItemsPage(props: PageProps<"/site-boq/items">) {
   const itemsEditable = canEditItems(user) && settings.mode === "WEBSITE_LIVE";
   // rate_override is Admin-only (section 5), unlike qty/remark/tracking which every internal role can edit, and is site-specific so it's still blocked on a locked site.
   const rateOverrideEditable = canEditRateOverride(user) && settings.mode === "WEBSITE_LIVE" && !selectedSite.isLocked;
+  // Per-site Final Vendor is Admin-only too, and frozen with the rest of a locked site.
+  const vendorEditable = canEditItems(user) && settings.mode === "WEBSITE_LIVE" && !selectedSite.isLocked;
 
   return (
     <div className="space-y-6">
@@ -132,6 +145,9 @@ export default async function ItemsPage(props: PageProps<"/site-boq/items">) {
             preserveParams={{ category: selectedCategory.id, site: selectedSite.id }}
           />
           {itemsEditable && (
+            <CategoryCreateDialog trigger={<Button size="sm" variant="outline">Add category</Button>} />
+          )}
+          {itemsEditable && (
             <ItemFormDialog
               categoryId={selectedCategory.id}
               categoryVendors={categoryVendors}
@@ -155,6 +171,7 @@ export default async function ItemsPage(props: PageProps<"/site-boq/items">) {
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
+              <TableHead className="w-14">Photo</TableHead>
               <TableHead>Item</TableHead>
               <TableHead>Remark / Size</TableHead>
               <TableHead className="text-right">Qty ({selectedSite.name})</TableHead>
@@ -174,7 +191,7 @@ export default async function ItemsPage(props: PageProps<"/site-boq/items">) {
           <TableBody>
             {rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={8 + categoryVendors.length} className="text-center text-sm text-muted-foreground">
+                <TableCell colSpan={9 + categoryVendors.length} className="text-center text-sm text-muted-foreground">
                   No items in this category{q ? ` matching "${q}"` : ""}.
                 </TableCell>
               </TableRow>
@@ -198,6 +215,15 @@ export default async function ItemsPage(props: PageProps<"/site-boq/items">) {
 
               return (
                 <TableRow key={item.id}>
+                  <TableCell>
+                    {photoUrlByItemId.get(item.id) ? (
+                      <PhotoThumb
+                        thumbUrl={cloudinaryThumb(photoUrlByItemId.get(item.id)!, 80)}
+                        fullUrl={cloudinaryThumb(photoUrlByItemId.get(item.id)!, 900)}
+                        name={item.name}
+                      />
+                    ) : null}
+                  </TableCell>
                   <TableCell className="font-medium">{item.name}</TableCell>
                   <TableCell className="text-muted-foreground">
                     <RemarkCell
@@ -218,10 +244,21 @@ export default async function ItemsPage(props: PageProps<"/site-boq/items">) {
                       locked={selectedSite.isLocked}
                     />
                   </TableCell>
-                  <TableCell className="text-muted-foreground">{item.finalVendorName ?? "—"}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    <VendorCell
+                      siteId={selectedSite.id}
+                      itemId={item.id}
+                      vendors={categoryVendors}
+                      siteVendorId={siteEntry && !siteEntry.usesDefaultVendor ? siteEntry.vendorId : null}
+                      effectiveVendorName={siteEntry?.vendorName ?? item.finalVendorName}
+                      defaultVendorName={item.finalVendorName}
+                      editable={vendorEditable}
+                      locked={selectedSite.isLocked}
+                    />
+                  </TableCell>
                   <TableCell className="text-right">
-                    {item.finalRate !== null ? (
-                      formatCurrency(item.finalRate, 2)
+                    {(siteEntry ? siteEntry.rate : item.finalRate) !== null ? (
+                      formatCurrency((siteEntry ? siteEntry.rate : item.finalRate) as number, 2)
                     ) : (
                       <span className="text-destructive">No rate</span>
                     )}
@@ -286,7 +323,7 @@ export default async function ItemsPage(props: PageProps<"/site-boq/items">) {
           {rows.length > 0 && (
             <tfoot>
               <TableRow className="border-t bg-muted/50 font-semibold hover:bg-muted/50">
-                <TableCell colSpan={2}>Total</TableCell>
+                <TableCell colSpan={3}>Total</TableCell>
                 <TableCell className="text-right">{formatNumber(totals.qty)}</TableCell>
                 <TableCell colSpan={2} />
                 <TableCell className="text-right">{formatCurrency(totals.amount, 2)}</TableCell>

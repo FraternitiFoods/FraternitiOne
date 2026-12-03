@@ -39,9 +39,12 @@ function toDateInputValue(date: Date | null): string {
 export function SiteFormDialog({
   site,
   trigger,
+  brands = [],
 }: {
   site?: EditableSite;
   trigger: ReactElement<{ onClick?: () => void }>;
+  /** Brands offered when creating a site (Admin-editable setting). */
+  brands?: string[];
 }) {
   const [open, setOpen] = useState(false);
   const [instanceKey, setInstanceKey] = useState(0);
@@ -54,7 +57,7 @@ export function SiteFormDialog({
           setOpen(true);
         },
       })}
-      <SiteFormDialogContent key={instanceKey} open={open} onOpenChange={setOpen} site={site} />
+      <SiteFormDialogContent key={instanceKey} open={open} onOpenChange={setOpen} site={site} brands={brands} />
     </>
   );
 }
@@ -63,10 +66,12 @@ function SiteFormDialogContent({
   open,
   onOpenChange,
   site,
+  brands,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   site?: EditableSite;
+  brands: string[];
 }) {
   const isEdit = Boolean(site);
   const boundAction = isEdit ? updateSite.bind(null, site!.id) : createSite;
@@ -88,6 +93,33 @@ function SiteFormDialogContent({
             <Label htmlFor="name">Name</Label>
             <Input id="name" name="name" required defaultValue={site?.name} />
           </div>
+          {!isEdit && (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="brand">Brand</Label>
+                <select
+                  id="brand"
+                  name="brand"
+                  defaultValue=""
+                  className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm"
+                >
+                  <option value="">Auto (from name)</option>
+                  {brands.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="location">Location</Label>
+                <Input id="location" name="location" placeholder="Auto (from name)" />
+              </div>
+              <p className="col-span-2 text-xs text-muted-foreground">
+                The Outlet ID is BRAND-LOCATION (for example TULSI-AGRA). It is created once and never changes.
+              </p>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="shortCode">Short code</Label>

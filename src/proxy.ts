@@ -5,7 +5,8 @@ const SESSION_COOKIE = "fo_session";
 const PUBLIC_ROUTES = new Set(["/login", "/forgot-password"]);
 // /reset-password/[token] is dynamic, so it's matched by prefix below rather
 // than added to the exact-match PUBLIC_ROUTES set.
-const PUBLIC_ROUTE_PREFIXES = ["/reset-password/"];
+// /track/[token] = the no-login PO dispatch / receiving form (emailed link; the token IS the credential).
+const PUBLIC_ROUTE_PREFIXES = ["/reset-password/", "/track/"];
 
 /**
  * Optimistic auth gate only — checks whether the session cookie is present,
@@ -33,7 +34,7 @@ export default function proxy(request: NextRequest) {
   // link, opened in the same browser they're already signed in on) — they
   // must stay reachable regardless of an existing session, unlike /login and
   // /forgot-password which redirect an already-authenticated visitor away.
-  const isResetPasswordRoute = pathname.startsWith("/reset-password/");
+  const isResetPasswordRoute = pathname.startsWith("/reset-password/") || pathname.startsWith("/track/");
 
   if (isPublicRoute && hasSessionCookie && !isResetPasswordRoute) {
     // "/" picks the landing page by role (src/app/page.tsx) — the cookie alone

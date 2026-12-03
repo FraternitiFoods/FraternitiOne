@@ -35,6 +35,16 @@ export type PoPdfSite = {
   name: string;
   shortCode: string | null;
   note: string | null;
+  /** Outlet ID (BRAND-LOCATION) snapshotted at PO creation; absent on POs made before outlet IDs existed. */
+  outletId?: string | null;
+};
+
+/** The sheet's PO ID line: Outlet / Category / Vendor codes and the combined unique ID (e.g. TULSI-AYODHYA-GLS-01). */
+export type PoPdfIds = {
+  outletId: string | null;
+  categoryCode: string | null;
+  vendorCode: string | null;
+  uniqueId: string | null;
 };
 
 export type PoPdfLine = {
@@ -53,9 +63,13 @@ export type PoPdfData = {
   deliveryDays: number;
   paymentTerms: string;
   gstPercent: number;
+  /** Discount % taken off the subtotal before GST (0 / absent = none). */
+  discountPercent?: number;
+  discountAmount?: number;
   subtotal: number;
   gstAmount: number;
   total: number;
+  ids?: PoPdfIds;
   company: PoPdfCompany;
   vendor: PoPdfVendor;
   site: PoPdfSite;
@@ -150,12 +164,30 @@ function drawTableHeader(cursor: Cursor): Cursor {
   return cursor;
 }
 
+/** Cloudinary photos are snapshotted as an https URL; legacy B2 photos as a storage key. */
+async function loadPhotoBytes(key: string): Promise<{ bytes: Uint8Array; kind: "png" | "jpg" | null }> {
+  if (/^https:\/\//i.test(key)) {
+    const res = await fetch(key, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error(`photo fetch ${res.status}`);
+    const type = (res.headers.get("content-type") ?? "").toLowerCase();
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const path = key.split("?")[0].toLowerCase();
+    if (type.includes("png") || path.endsWith(".png")) return { bytes, kind: "png" };
+    if (type.includes("jpeg") || type.includes("jpg") || path.endsWith(".jpg") || path.endsWith(".jpeg")) return { bytes, kind: "jpg" };
+    return { bytes, kind: null };
+  }
+  const bytes = await getObjectBuffer(key);
+  const lower = key.toLowerCase();
+  if (lower.endsWith(".png")) return { bytes, kind: "png" };
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return { bytes, kind: "jpg" };
+  return { bytes, kind: null };
+}
+
 async function embedLinePhoto(cursor: Cursor, key: string) {
   try {
-    const bytes = await getObjectBuffer(key);
-    const lower = key.toLowerCase();
-    if (lower.endsWith(".png")) return await cursor.doc.embedPng(bytes);
-    if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return await cursor.doc.embedJpg(bytes);
+    const { bytes, kind } = await loadPhotoBytes(key);
+    if (kind === "png") return await cursor.doc.embedPng(bytes);
+    if (kind === "jpg") return await cursor.doc.embedJpg(bytes);
     return null; // webp/gif aren't supported by pdf-lib without a conversion step
   } catch {
     // Missing/misconfigured storage, or a deleted object — never fail PO
@@ -276,6 +308,7 @@ export async function generatePurchaseOrderPdf(data: PoPdfData): Promise<Uint8Ar
     data.site.shortCode ? `${data.site.name} (${data.site.shortCode})` : data.site.name,
     data.site.note ?? "",
     `Category: ${data.categoryName}`,
+    ...(data.ids?.uniqueId ? [`ID: ${data.ids.uniqueId}`] : []),
     `Payment terms: ${data.paymentTerms}`,
   ].filter(Boolean);
 
@@ -298,10 +331,15 @@ export async function generatePurchaseOrderPdf(data: PoPdfData): Promise<Uint8Ar
   cursor.y -= LINE_HEIGHT;
 
   // Totals
-  cursor = ensureSpace(cursor, LINE_HEIGHT * 3 + 10);
+  cursor = ensureSpace(cursor, LINE_HEIGHT * 4 + 10);
   text(cursor, "Subtotal", COL.rate, FONT_SIZE, bold);
   text(cursor, formatCurrency(data.subtotal, 2), COL.amount, FONT_SIZE);
   cursor.y -= LINE_HEIGHT;
+  if ((data.discountAmount ?? 0) > 0) {
+    text(cursor, `Discount (${data.discountPercent ?? 0}%)`, COL.rate, FONT_SIZE, bold);
+    text(cursor, `- ${formatCurrency(data.discountAmount ?? 0, 2)}`, COL.amount, FONT_SIZE);
+    cursor.y -= LINE_HEIGHT;
+  }
   text(cursor, `GST (${data.gstPercent}%)`, COL.rate, FONT_SIZE, bold);
   text(cursor, formatCurrency(data.gstAmount, 2), COL.amount, FONT_SIZE);
   cursor.y -= LINE_HEIGHT;

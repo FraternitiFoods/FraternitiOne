@@ -1,7 +1,7 @@
 "use server";
 
 import { z } from "zod";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
@@ -9,6 +9,8 @@ import { writeAuditEvent } from "@/lib/audit";
 import { canEditSiteItemTracking, canEditItems, canEditRateOverride } from "@/lib/permissions";
 import { checkModeAllowsWrite, isSiteItemEditableForLock } from "@/lib/site-boq-write-guard";
 import { decToNumber } from "@/lib/boq-calc";
+import { applyExtraQty, sizeToQty, usesSizeQty } from "@/lib/qty-rules";
+import { allocateCategoryCode } from "@/lib/rm-ids";
 
 export type ActionState = { error?: string; success?: boolean } | undefined;
 
@@ -80,15 +82,32 @@ export async function updateSiteItemQty(
     qty: formData.get("qty"),
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
-  const { qty } = parsed.data;
+  const typedQty = parsed.data.qty;
 
-  const existing = await db.siteItem.findUnique({ where: { siteId_itemId: { siteId, itemId } } });
+  const [existing, item] = await Promise.all([
+    db.siteItem.findUnique({ where: { siteId_itemId: { siteId, itemId } } }),
+    db.item.findUnique({ where: { id: itemId }, select: { finalVendorId: true, category: { select: { name: true } } } }),
+  ]);
+  if (!item) return { error: "Item not found." };
+
+  // Sheet rule (Tiles): the typed qty gets +10% and the remark records the base.
+  const extra = applyExtraQty(item.category.name, typedQty, existing?.remarkSize ?? null);
+  const qty = extra.qty;
+  const remarkChanged = extra.remarkSize !== (existing?.remarkSize ?? null);
+  // Sheet rule (per-site Final Vendor): entering a qty where the site has no vendor yet copies the item's default vendor.
+  const fillVendor = qty > 0 && !existing?.vendorId && item.finalVendorId ? item.finalVendorId : null;
+
+  const data = {
+    qty,
+    ...(remarkChanged ? { remarkSize: extra.remarkSize } : {}),
+    ...(fillVendor ? { vendorId: fillVendor } : {}),
+  };
 
   await db.$transaction(async (tx) => {
     const updated = await tx.siteItem.upsert({
       where: { siteId_itemId: { siteId, itemId } },
-      update: { qty },
-      create: { siteId, itemId, qty },
+      update: data,
+      create: { siteId, itemId, ...data },
     });
 
     await writeAuditEvent(tx, {
@@ -97,7 +116,7 @@ export async function updateSiteItemQty(
       entityId: updated.id,
       action: existing ? "UPDATE" : "CREATE",
       oldValue: existing ? { qty: decToNumber(existing.qty) } : null,
-      newValue: { qty },
+      newValue: data,
       reference: `Qty edited on "${guard.site.name}"`,
     });
   });
@@ -123,13 +142,26 @@ export async function updateSiteItemRemark(
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
   const { remarkSize } = parsed.data;
 
-  const existing = await db.siteItem.findUnique({ where: { siteId_itemId: { siteId, itemId } } });
+  const [existing, item] = await Promise.all([
+    db.siteItem.findUnique({ where: { siteId_itemId: { siteId, itemId } } }),
+    db.item.findUnique({ where: { id: itemId }, select: { finalVendorId: true, category: { select: { name: true } } } }),
+  ]);
+  if (!item) return { error: "Item not found." };
+
+  // Sheet rule (Wallpaper & Decor, Photo Frames): a size like "58*141" in Remark/Size sets the qty (sq ft).
+  const sizeQty = usesSizeQty(item.category.name) ? sizeToQty(remarkSize) : null;
+  const fillVendor = sizeQty !== null && sizeQty > 0 && !existing?.vendorId && item.finalVendorId ? item.finalVendorId : null;
+  const data = {
+    remarkSize,
+    ...(sizeQty !== null ? { qty: sizeQty } : {}),
+    ...(fillVendor ? { vendorId: fillVendor } : {}),
+  };
 
   await db.$transaction(async (tx) => {
     const updated = await tx.siteItem.upsert({
       where: { siteId_itemId: { siteId, itemId } },
-      update: { remarkSize },
-      create: { siteId, itemId, remarkSize },
+      update: data,
+      create: { siteId, itemId, ...data },
     });
 
     await writeAuditEvent(tx, {
@@ -138,7 +170,7 @@ export async function updateSiteItemRemark(
       entityId: updated.id,
       action: existing ? "UPDATE" : "CREATE",
       oldValue: existing ? { remarkSize: existing.remarkSize } : null,
-      newValue: { remarkSize },
+      newValue: data,
       reference: `Remark/size edited on "${guard.site.name}"`,
     });
   });
@@ -213,6 +245,56 @@ export async function updateSiteItemTracking(
         : null,
       newValue: data,
       reference: `Tracking fields edited on "${guard.site.name}"`,
+    });
+  });
+
+  revalidateBoqPages();
+  return { success: true };
+}
+
+/**
+ * Per-site Final Vendor (the sheet's PerSiteVendor): Admin picks which vendor's
+ * rate applies to THIS site's line. Empty = follow the item's default vendor.
+ * Same mode + site-lock gate as every SiteItem edit, so a locked (delivered)
+ * site's vendor can't change. The vendor must serve the item's category.
+ */
+export async function updateSiteItemVendor(
+  siteId: string,
+  itemId: string,
+  _prevState: ActionState,
+  formData: FormData
+): Promise<ActionState> {
+  const user = await requireUser();
+  const guard = await guardSiteWrite(siteId, canEditItems(user));
+  if (!guard.ok) return { error: guard.error };
+
+  const raw = formData.get("vendorId");
+  const vendorId = typeof raw === "string" && raw.trim() ? raw.trim() : null;
+
+  const item = await db.item.findUnique({ where: { id: itemId }, select: { categoryId: true } });
+  if (!item) return { error: "Item not found." };
+  if (vendorId) {
+    const link = await db.categoryVendor.findUnique({ where: { categoryId_vendorId: { categoryId: item.categoryId, vendorId } } });
+    if (!link) return { error: "That vendor doesn't serve this item's category." };
+  }
+
+  const existing = await db.siteItem.findUnique({ where: { siteId_itemId: { siteId, itemId } } });
+
+  await db.$transaction(async (tx) => {
+    const updated = await tx.siteItem.upsert({
+      where: { siteId_itemId: { siteId, itemId } },
+      update: { vendorId },
+      create: { siteId, itemId, vendorId },
+    });
+
+    await writeAuditEvent(tx, {
+      actor: user,
+      entityType: "SiteItem",
+      entityId: updated.id,
+      action: existing ? "UPDATE" : "CREATE",
+      oldValue: existing ? { vendorId: existing.vendorId } : null,
+      newValue: { vendorId },
+      reference: `Final vendor edited on "${guard.site.name}"`,
     });
   });
 
@@ -418,6 +500,54 @@ export async function updateItem(itemId: string, _prevState: ActionState, formDa
     });
   });
 
+  revalidateBoqPages();
+  return { success: true };
+}
+
+const CategorySchema = z.object({
+  name: z.string().trim().min(1, "Name is required.").max(60, "Name is too long."),
+  group: z.enum(["OPERATING", "INTERIOR"]),
+});
+
+/**
+ * Add a category (Admin; a BOQ data write, so WEBSITE_LIVE only). Gets its
+ * 3-letter code (sheet IDs.js: the fixed code for an original category name,
+ * otherwise generated) which never changes. Items are then added to it from
+ * Items & Qty and are shared by every site.
+ */
+export async function createCategory(_prevState: ActionState, formData: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  if (!canEditItems(user)) return { error: "You don't have permission to do this." };
+
+  const modeCheck = await checkModeAllowsWrite("item");
+  if (!modeCheck.ok) return { error: modeCheck.error };
+
+  const parsed = CategorySchema.safeParse({ name: formData.get("name"), group: formData.get("group") });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  const { name, group } = parsed.data;
+
+  const taken = await db.category.findFirst({
+    where: { OR: [{ name: { equals: name, mode: "insensitive" } }, { displayName: { equals: name, mode: "insensitive" } }] },
+  });
+  if (taken) return { error: "A category with this name already exists." };
+
+  await db.$transaction(async (tx) => {
+    const code = await allocateCategoryCode(tx, name);
+    const last = await tx.category.aggregate({ _max: { sortOrder: true } });
+    const created = await tx.category.create({
+      data: { name, displayName: name, group, code, sortOrder: (last._max.sortOrder ?? 0) + 1 },
+    });
+    await writeAuditEvent(tx, {
+      actor: user,
+      entityType: "Item",
+      entityId: created.id,
+      action: "CREATE",
+      newValue: { category: name, group, code },
+      reference: "Category created via Site BOQ",
+    });
+  });
+
+  updateTag("boq-categories");
   revalidateBoqPages();
   return { success: true };
 }

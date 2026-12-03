@@ -8,6 +8,7 @@ const TABS = [
   { key: "items", label: "Items & Qty", href: "/site-boq/items" },
   { key: "vendors", label: "Vendors", href: "/site-boq/vendors" },
   { key: "purchase-orders", label: "Purchase Orders", href: "/site-boq/purchase-orders" },
+  { key: "tracking", label: "PO Tracking", href: "/site-boq/tracking" },
   { key: "sites", label: "Sites", href: "/site-boq/sites" },
   { key: "settings", label: "Settings", href: "/site-boq/settings" },
 ] as const;

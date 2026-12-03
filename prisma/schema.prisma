@@ -245,6 +245,13 @@ model Site {
   lockedAt      DateTime?
   lockedById    String?
   lockedBy      User?     @relation("SiteLockedBy", fields: [lockedById], references: [id], onDelete: SetNull)
+  /// RM seed blueprint: Outlet ID = BRAND-LOCATION in full (e.g. TULSI-AGRA),
+  /// auto-generated when a site is created, unique, never changed or reused.
+  /// Null only for legacy sites created before this existed (backfilled by
+  /// scripts/backfill-outlet-ids.ts).
+  brand         String?
+  location      String?
+  outletId      String?   @unique
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -260,6 +267,8 @@ model Category {
   displayName String
   group       CategoryGroup
   sortOrder   Int           @default(0)
+  /// 3-letter category code used in unique IDs (GLS, UNI, ...). Never changes.
+  code        String?       @unique
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
@@ -279,12 +288,15 @@ model Vendor {
   phone     String?
   email     String?
   note      String?
+  /// V001, V002, ... Never changes, never reused (counter in AppSetting).
+  code      String?  @unique
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   categoryVendors CategoryVendor[]
   vendorRates     VendorRate[]
   finalForItems   Item[]           @relation("ItemFinalVendor")
+  siteChoices     SiteItem[]       @relation("SiteItemVendor")
   purchaseOrders  PurchaseOrder[]
 }
 
@@ -293,6 +305,8 @@ model CategoryVendor {
   vendorId   String
   category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   vendor     Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  /// <CATEGORY CODE>-NN, e.g. GLS-01 (one per category the vendor serves).
+  code       String?  @unique
   createdAt  DateTime @default(now())
 
   @@id([categoryId, vendorId])
@@ -330,6 +344,10 @@ model ItemPhoto {
   itemId     String
   item       Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
   storageKey String
+  /// Cloudinary delivery URL (RM seed). When set, it wins over storageKey (B2).
+  url         String?
+  /// MD5 of the source image bytes: lets the importer skip an unchanged re-upload.
+  contentHash String?
   /// Also the import's idempotency key (plan.md section 7: "idempotent by
   /// itemKey + index") — slot 0-2 of that item's photos, re-push replaces
   /// whatever already occupies this slot rather than appending.
@@ -368,6 +386,11 @@ model SiteItem {
   item         Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
   qty          Decimal  @default(0) @db.Decimal(12, 2)
   remarkSize   String?
+  /// Per-site Final Vendor (the sheet's PerSiteVendor): null falls back to
+  /// Item.finalVendorId (the item's default vendor). Rate stays one per
+  /// (item, vendor) in VendorRate.
+  vendorId     String?
+  vendor       Vendor?  @relation("SiteItemVendor", fields: [vendorId], references: [id], onDelete: SetNull)
   rateOverride Decimal? @db.Decimal(14, 2)
   /// Snapshot of effective_rate taken when the parent Site was locked (plan.md
   /// section 3 "Site lock"). While the site is locked, amount = qty ×
@@ -388,6 +411,7 @@ model SiteItem {
 
   @@unique([siteId, itemId])
   @@index([itemId])
+  @@index([vendorId])
 }
 
 model PurchaseOrder {
@@ -404,10 +428,20 @@ model PurchaseOrder {
   deliveryDays    Int
   paymentTerms    String
   gstPercent      Decimal             @db.Decimal(5, 2)
+  /// Discount % applied to the subtotal BEFORE GST (sheet PurchaseOrder J22).
+  discountPercent Decimal             @default(0) @db.Decimal(5, 2)
+  discountAmount  Decimal             @default(0) @db.Decimal(14, 2)
   subtotal        Decimal             @db.Decimal(14, 2)
   gstAmount       Decimal             @db.Decimal(14, 2)
   total           Decimal             @db.Decimal(14, 2)
   status          PurchaseOrderStatus @default(DRAFT)
+  /// PO tracking (sheet PO Tracker): dates are typed in by a person, mails and
+  /// the delay report key off them.
+  expectedDispatchOn  DateTime?
+  expectedDeliveryOn  DateTime?
+  dispatchMailSentAt  DateTime?
+  deliveryMailSentAt  DateTime?
+  vendorMailSentAt    DateTime?
   createdById     String
   createdBy       User                @relation(fields: [createdById], references: [id], onDelete: Restrict)
   /// Snapshots of company/vendor/site details as they were at PO creation
@@ -419,7 +453,10 @@ model PurchaseOrder {
   termsSnapshot   Json
   createdAt       DateTime            @default(now())
 
-  lines PoLine[]
+  lines       PoLine[]
+  dispatches  PoDispatch[]
+  receivings  PoReceiving[]
+  trackTokens PoTrackToken[]
 
   @@index([siteId])
   @@index([vendorId])
@@ -438,6 +475,72 @@ model PoLine {
   rate            Decimal       @db.Decimal(14, 2)
   amount          Decimal       @db.Decimal(14, 2)
   photoStorageKey String?
+
+  @@index([poId])
+}
+
+enum PoDispatchType {
+  FULL
+  PARTIAL
+}
+
+enum PoReceiptType {
+  FULL
+  PARTIAL
+  WITH_DAMAGE
+}
+
+enum PoTrackTokenKind {
+  DISPATCH
+  RECEIVING
+}
+
+/// One row per dispatch form submission (sheet "Dispatch Log").
+model PoDispatch {
+  id               String         @id @default(cuid())
+  poId             String
+  po               PurchaseOrder  @relation(fields: [poId], references: [id], onDelete: Cascade)
+  dispatchDate     DateTime
+  type             PoDispatchType
+  truckNumber      String?
+  truckCapacity    String?
+  transportCharges Decimal?       @db.Decimal(14, 2)
+  remarks          String?
+  /// "token" (no-login link) or the User id of an internal entry.
+  submittedBy      String
+  createdAt        DateTime       @default(now())
+
+  @@index([poId])
+}
+
+/// One row per receiving form submission (sheet "Receiving Log").
+model PoReceiving {
+  id             String        @id @default(cuid())
+  poId           String
+  po             PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+  receivingDate  DateTime
+  type           PoReceiptType
+  supervisorName String?
+  damageDetails  String?
+  remarks        String?
+  submittedBy    String
+  createdAt      DateTime      @default(now())
+
+  @@index([poId])
+}
+
+/// No-login form link (replaces the sheet's per-PO Google Forms). Only the
+/// SHA-256 hash of the random token is stored; the raw token exists only in the
+/// emailed link. One token = one PO + one kind; valid until expiresAt/revokedAt.
+model PoTrackToken {
+  id        String           @id @default(cuid())
+  poId      String
+  po        PurchaseOrder    @relation(fields: [poId], references: [id], onDelete: Cascade)
+  kind      PoTrackTokenKind
+  tokenHash String           @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime         @default(now())
 
   @@index([poId])
 }

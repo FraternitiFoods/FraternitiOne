@@ -19,7 +19,8 @@ export type PoLineCandidate = {
 
 /**
  * plan.md section 4.5: "Lines = items for that site+category (qty > 0) whose
- * final vendor is the chosen vendor." `items` must already be filtered to the
+ * vendor for that site (the site's own Final Vendor, else the item default)
+ * is the chosen vendor." `items` must already be filtered to the
  * chosen category by the caller (getComputedItems() returns every category).
  */
 export function buildPoLineCandidates(params: {
@@ -29,9 +30,10 @@ export function buildPoLineCandidates(params: {
 }): PoLineCandidate[] {
   const lines: PoLineCandidate[] = [];
   for (const item of params.items) {
-    if (item.finalVendorId !== params.vendorId) continue;
     const entry = item.siteEntries.find((e) => e.siteId === params.siteId);
     if (!entry || entry.qty <= 0) continue;
+    // Per-site Final Vendor: the vendor that applies to THIS site's line (site's own choice, else the item default).
+    if (entry.vendorId !== params.vendorId) continue;
     lines.push({
       itemId: item.id,
       name: item.name,
@@ -50,14 +52,22 @@ export function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-export type PoTotals = { subtotal: number; gstAmount: number; total: number };
+export type PoTotals = { subtotal: number; discountAmount: number; gstAmount: number; total: number };
 
-/** plan.md section 6.6: "PO totals: subtotal, GST % (default 18), grand total." */
-export function poTotals(lines: { amount: number }[], gstPercent: number): PoTotals {
+/**
+ * Sheet PurchaseOrder.js: discount % is taken off the subtotal first, GST is
+ * charged on what is left, grand total = (subtotal - discount) + GST.
+ * `subtotal` stays the pre-discount sum so the PDF can show all four lines.
+ * (Original plan.md section 6.6: "PO totals: subtotal, GST % (default 18), grand total.")
+ */
+export function poTotals(lines: { amount: number }[], gstPercent: number, discountPercent = 0): PoTotals {
   const subtotal = roundMoney(lines.reduce((sum, line) => sum + line.amount, 0));
-  const gstAmount = roundMoney((subtotal * gstPercent) / 100);
-  const total = roundMoney(subtotal + gstAmount);
-  return { subtotal, gstAmount, total };
+  const pct = Math.min(100, Math.max(0, discountPercent));
+  const discountAmount = roundMoney((subtotal * pct) / 100);
+  const taxable = roundMoney(subtotal - discountAmount);
+  const gstAmount = roundMoney((taxable * gstPercent) / 100);
+  const total = roundMoney(taxable + gstAmount);
+  return { subtotal, discountAmount, gstAmount, total };
 }
 
 /**
@@ -90,11 +100,12 @@ export function buildPoPreviews(params: {
   siteId: string;
   vendors: { id: string; name: string }[];
   gstPercent: number;
+  discountPercent?: number;
 }): PoVendorPreview[] {
   return params.vendors
     .map((vendor) => {
       const lines = buildPoLineCandidates({ items: params.items, siteId: params.siteId, vendorId: vendor.id });
-      return { vendorId: vendor.id, vendorName: vendor.name, lines, totals: poTotals(lines, params.gstPercent) };
+      return { vendorId: vendor.id, vendorName: vendor.name, lines, totals: poTotals(lines, params.gstPercent, params.discountPercent ?? 0) };
     })
     .filter((preview) => preview.lines.length > 0);
 }
