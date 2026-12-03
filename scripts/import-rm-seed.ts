@@ -705,9 +705,35 @@ async function verifyTotals(tabs: { tab: ExportTab }[], siteId: string, siteName
   console.log(mismatches.length ? `\n${mismatches.length} mismatching categor${mismatches.length === 1 ? "y" : "ies"}: ${mismatches.map((m) => m.category).join(", ")}` : "\nAll compared categories match (within ₹0.50).");
 }
 
-main()
+// Neon (esp. through the pooler / after idle) drops connections now and then ("Can't reach database server",
+// "Server has closed the connection"). The import is idempotent, so on such an error we simply run it again.
+const TRANSIENT_DB_ERROR = /P1001|P1002|P1008|P1017|Can't reach database server|closed the connection|Connection terminated|Timed out fetching a new connection/i;
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function runWithRetry(): Promise<void> {
+  const maxAttempts = 6;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await main();
+      return;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (attempt >= maxAttempts || !TRANSIENT_DB_ERROR.test(msg)) throw e;
+      const last = msg.split("\n").map((l) => l.trim()).filter(Boolean).pop();
+      console.warn(`\nTransient DB error (attempt ${attempt}/${maxAttempts}): ${last}\nRetrying in ${attempt * 10}s (re-running is safe; counts in the summary add up across attempts)...`);
+      await Promise.race([db.$disconnect(), sleep(5000)]);
+      await sleep(attempt * 10_000);
+    }
+  }
+}
+
+runWithRetry()
   .catch((e) => {
     console.error(e instanceof Error ? e.message : e);
     process.exitCode = 1;
   })
-  .finally(() => db.$disconnect());
+  .finally(async () => {
+    // $disconnect can hang when the DB is unreachable; never let that keep the process alive.
+    await Promise.race([db.$disconnect(), sleep(5000)]);
+    process.exit(process.exitCode ?? 0);
+  });

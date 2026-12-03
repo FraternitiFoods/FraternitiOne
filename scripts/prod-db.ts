@@ -10,7 +10,8 @@
  *   npx tsx scripts/prod-db.ts info                          prod project/branch/host (read-only, no DB connection)
  *   npx tsx scripts/prod-db.ts status                        `prisma migrate status` against prod (read-only)
  *   npx tsx scripts/prod-db.ts sql "SELECT ..."              ONE read-only SELECT against prod
- *   npx tsx scripts/prod-db.ts run --owner-ok -- <command>   run any command with prod DATABASE_URL/DIRECT_URL set
+ *   npx tsx scripts/prod-db.ts run --owner-ok [--direct] -- <command>   run any command with prod DATABASE_URL/DIRECT_URL set
+ *       (--direct: DATABASE_URL = unpooled too; use for long bulk imports)
  *       e.g. run --owner-ok -- npx prisma migrate deploy
  *            run --owner-ok -- npx tsx scripts/import-rm-seed.ts --last-po "FF/PO/26-27/0027"
  *
@@ -76,13 +77,14 @@ function describe(t: ProdTarget): string {
   return `PROD  project=${t.project}  branch=${t.branch}  host=${t.host}  endpoint=${t.endpointState}`;
 }
 
-function childEnv(t: ProdTarget): NodeJS.ProcessEnv {
-  return { ...process.env, DATABASE_URL: t.pooledUrl, DIRECT_URL: t.directUrl };
+function childEnv(t: ProdTarget, direct: boolean): NodeJS.ProcessEnv {
+  // `direct`: DATABASE_URL also uses the unpooled connection (long bulk imports can get dropped by the pgbouncer pooler).
+  return { ...process.env, DATABASE_URL: direct ? t.directUrl : t.pooledUrl, DIRECT_URL: t.directUrl };
 }
 
-function runChild(t: ProdTarget, argv: string[]): number {
+function runChild(t: ProdTarget, argv: string[], direct = false): number {
   const [cmd, ...args] = argv;
-  const r = spawnSync(cmd, args, { stdio: "inherit", shell: true, env: childEnv(t) });
+  const r = spawnSync(cmd, args, { stdio: "inherit", shell: true, env: childEnv(t, direct) });
   return r.status ?? 1;
 }
 
@@ -122,7 +124,7 @@ async function main() {
   const cmd = sep === -1 ? [] : rest.slice(sep + 1);
   if (!flags.includes("--owner-ok")) throw new Error("`run` needs --owner-ok (the owner must have approved this exact action in the current chat).");
   if (cmd.length === 0) throw new Error("Nothing to run: add `-- <command>` after the flags.");
-  process.exit(runChild(target, cmd));
+  process.exit(runChild(target, cmd, flags.includes("--direct")));
 }
 
 main().catch((e) => {
