@@ -34,3 +34,17 @@ export function cloudinaryThumb(url: string, size: number): string {
   const tail = url.slice(i + marker.length);
   return `${head}c_fill,w_${size},h_${size},q_auto,f_auto/${tail}`;
 }
+
+/**
+ * The WHOLE image, scaled down to fit inside maxEdge x maxEdge (never cropped,
+ * never upscaled) — for the click-to-enlarge preview, where cloudinaryThumb's
+ * square crop would cut the picture. Non-Cloudinary URLs are returned unchanged.
+ */
+export function cloudinaryFit(url: string, maxEdge: number): string {
+  const marker = "/image/upload/";
+  const i = url.indexOf(marker);
+  if (!url.startsWith("https://res.cloudinary.com/") || i === -1) return url;
+  const head = url.slice(0, i + marker.length);
+  const tail = url.slice(i + marker.length);
+  return `${head}c_limit,w_${maxEdge},h_${maxEdge},q_auto,f_auto/${tail}`;
+}

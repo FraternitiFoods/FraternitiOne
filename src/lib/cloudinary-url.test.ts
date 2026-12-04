@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cloudinaryThumb, signUploadParams } from "./cloudinary-url";
+import { cloudinaryFit, cloudinaryThumb, signUploadParams } from "./cloudinary-url";
 
 describe("signUploadParams", () => {
   it("matches Cloudinary's documented example (sorted params + secret, SHA-1)", () => {
@@ -23,5 +23,19 @@ describe("cloudinaryThumb", () => {
   });
   it("returns any other URL unchanged", () => {
     expect(cloudinaryThumb("https://example.com/x.jpg", 96)).toBe("https://example.com/x.jpg");
+  });
+});
+
+describe("cloudinaryFit", () => {
+  it("limits the longest edge without cropping (c_limit, not c_fill)", () => {
+    expect(cloudinaryFit("https://res.cloudinary.com/demo/image/upload/v1/item-photos/a.jpg", 1200)).toBe(
+      "https://res.cloudinary.com/demo/image/upload/c_limit,w_1200,h_1200,q_auto,f_auto/v1/item-photos/a.jpg"
+    );
+  });
+  it("returns any other URL unchanged", () => {
+    expect(cloudinaryFit("https://example.com/x.jpg", 1200)).toBe("https://example.com/x.jpg");
+    expect(cloudinaryFit("https://res.cloudinary.com/demo/video/upload/v1/a.mp4", 1200)).toBe(
+      "https://res.cloudinary.com/demo/video/upload/v1/a.mp4"
+    );
   });
 });

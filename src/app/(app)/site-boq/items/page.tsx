@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { formatCurrency, formatNumber } from "@/lib/format";
-import { cloudinaryThumb } from "@/lib/cloudinary-url";
+import { cloudinaryFit, cloudinaryThumb } from "@/lib/cloudinary-url";
 import { SiteBoqSubNav } from "../_components/sub-nav";
 import { QuerySelect } from "../_components/query-select";
 import { SearchBox } from "../_components/search-box";
@@ -19,7 +19,7 @@ import { TrackingDrawer, type TrackingFields } from "./_components/tracking-draw
 import { ItemFormDialog } from "./_components/item-form-dialog";
 import { VendorCell } from "./_components/vendor-cell";
 import { CategoryCreateDialog } from "./_components/category-create-dialog";
-import { PhotoThumb } from "./_components/photo-thumb";
+import { ItemPhotoCell } from "./_components/item-photo-cell";
 
 const EMPTY_TRACKING: TrackingFields = {
   poAmount: null,
@@ -216,13 +216,13 @@ export default async function ItemsPage(props: PageProps<"/site-boq/items">) {
               return (
                 <TableRow key={item.id}>
                   <TableCell>
-                    {photoUrlByItemId.get(item.id) ? (
-                      <PhotoThumb
-                        thumbUrl={cloudinaryThumb(photoUrlByItemId.get(item.id)!, 80)}
-                        fullUrl={cloudinaryThumb(photoUrlByItemId.get(item.id)!, 900)}
-                        name={item.name}
-                      />
-                    ) : null}
+                    <ItemPhotoCell
+                      itemId={item.id}
+                      name={item.name}
+                      thumbUrl={photoUrlByItemId.has(item.id) ? cloudinaryThumb(photoUrlByItemId.get(item.id)!, 80) : null}
+                      fullUrl={photoUrlByItemId.has(item.id) ? cloudinaryFit(photoUrlByItemId.get(item.id)!, 1200) : null}
+                      editable={itemsEditable}
+                    />
                   </TableCell>
                   <TableCell className="font-medium">{item.name}</TableCell>
                   <TableCell className="text-muted-foreground">

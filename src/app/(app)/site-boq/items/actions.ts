@@ -11,6 +11,8 @@ import { checkModeAllowsWrite, isSiteItemEditableForLock } from "@/lib/site-boq-
 import { decToNumber } from "@/lib/boq-calc";
 import { applyExtraQty, sizeToQty, usesSizeQty } from "@/lib/qty-rules";
 import { allocateCategoryCode } from "@/lib/rm-ids";
+import { cloudinaryConfig, uploadItemPhoto } from "@/lib/cloudinary";
+import { isJpeg, MAX_UPLOAD_BYTES, newItemPhotoPublicId } from "@/lib/item-photo";
 
 export type ActionState = { error?: string; success?: boolean } | undefined;
 
@@ -548,6 +550,101 @@ export async function createCategory(_prevState: ActionState, formData: FormData
   });
 
   updateTag("boq-categories");
+  revalidateBoqPages();
+  return { success: true };
+}
+
+/**
+ * Sets (adds or replaces) the one photo of an item, shown in the Items table
+ * and snapshotted onto new Purchase Orders. Admin only, WEBSITE_LIVE mode only
+ * (same gate as every other item edit). Called from the client with the picture
+ * the browser already shrank to a JPEG (image-resize.ts); everything is
+ * re-checked here, so a forged call can't store a non-JPEG or a huge file.
+ * The Cloudinary id is unique per upload and old assets are never deleted: a PO
+ * that snapshotted the previous URL keeps its picture.
+ */
+export async function setItemPhoto(itemId: string, formData: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  if (!canEditItems(user)) return { error: "You don't have permission to do this." };
+
+  const modeCheck = await checkModeAllowsWrite("item");
+  if (!modeCheck.ok) return { error: modeCheck.error };
+
+  if (typeof itemId !== "string" || !itemId) return { error: "Invalid request." };
+  const item = await db.item.findUnique({ where: { id: itemId }, select: { id: true, name: true } });
+  if (!item) return { error: "Item not found." };
+
+  const file = formData.get("photo");
+  if (!(file instanceof File) || file.size === 0) return { error: "Please choose a picture." };
+  if (file.size > MAX_UPLOAD_BYTES) return { error: "That picture is too large. Please try a smaller one." };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!isJpeg(bytes)) return { error: "Unsupported picture. Please try again with a JPG, PNG or WebP image." };
+
+  if (!cloudinaryConfig()) return { error: "Photo storage isn't configured on the server." };
+
+  let uploaded: Awaited<ReturnType<typeof uploadItemPhoto>>;
+  try {
+    uploaded = await uploadItemPhoto({ bytes, contentType: "image/jpeg", publicId: newItemPhotoPublicId(item.id) });
+  } catch (e) {
+    console.error("Item photo upload failed:", e instanceof Error ? e.message : e);
+    return { error: "Couldn't upload the photo. Please try again." };
+  }
+
+  await db.$transaction(async (tx) => {
+    const previous = await tx.itemPhoto.findUnique({
+      where: { itemId_sortOrder: { itemId: item.id, sortOrder: 0 } },
+      select: { url: true },
+    });
+    await tx.itemPhoto.upsert({
+      where: { itemId_sortOrder: { itemId: item.id, sortOrder: 0 } },
+      update: { storageKey: `cloudinary:${uploaded.publicId}`, url: uploaded.url, contentHash: null },
+      create: { itemId: item.id, sortOrder: 0, storageKey: `cloudinary:${uploaded.publicId}`, url: uploaded.url },
+    });
+    await writeAuditEvent(tx, {
+      actor: user,
+      entityType: "Item",
+      entityId: item.id,
+      action: "UPDATE",
+      oldValue: { photoUrl: previous?.url ?? null },
+      newValue: { photoUrl: uploaded.url },
+      reference: `${previous ? "Replaced" : "Added"} item photo: ${item.name}`,
+    });
+  });
+
+  revalidateBoqPages();
+  return { success: true };
+}
+
+/** Removes the item's photo (slot 0). Same guards as setItemPhoto. The Cloudinary asset is kept on purpose (existing POs may reference it). Already gone = success. */
+export async function removeItemPhoto(itemId: string): Promise<ActionState> {
+  const user = await requireUser();
+  if (!canEditItems(user)) return { error: "You don't have permission to do this." };
+
+  const modeCheck = await checkModeAllowsWrite("item");
+  if (!modeCheck.ok) return { error: modeCheck.error };
+
+  if (typeof itemId !== "string" || !itemId) return { error: "Invalid request." };
+  const item = await db.item.findUnique({ where: { id: itemId }, select: { id: true, name: true } });
+  if (!item) return { error: "Item not found." };
+
+  await db.$transaction(async (tx) => {
+    const previous = await tx.itemPhoto.findUnique({
+      where: { itemId_sortOrder: { itemId: item.id, sortOrder: 0 } },
+      select: { url: true },
+    });
+    if (!previous) return;
+    await tx.itemPhoto.deleteMany({ where: { itemId: item.id, sortOrder: 0 } });
+    await writeAuditEvent(tx, {
+      actor: user,
+      entityType: "Item",
+      entityId: item.id,
+      action: "UPDATE",
+      oldValue: { photoUrl: previous.url },
+      newValue: { photoUrl: null },
+      reference: `Removed item photo: ${item.name}`,
+    });
+  });
+
   revalidateBoqPages();
   return { success: true };
 }

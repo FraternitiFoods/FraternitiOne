@@ -30,8 +30,8 @@ export type EditableItem = {
 /**
  * plan.md section 4.3 "Admin can add an item (name, vendor rates, final
  * vendor)" — one dialog for both add and edit (item prop present = edit).
- * Photo upload is out of scope here (milestone M4; B2 credentials still
- * blank per plan.md section 9).
+ * Photos are not part of this dialog: Admin adds / replaces / removes an
+ * item's photo from the Photo cell of the Items table (item-photo-cell.tsx).
  *
  * Split into an outer (owns `open` + a remount counter) and inner (owns
  * `useActionState` + the Dialog) component: the inner one remounts fresh
