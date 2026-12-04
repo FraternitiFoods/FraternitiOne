@@ -81,6 +81,26 @@
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
   --radius: 0.625rem;
+  /* Dashboard donut charts (src/components/pie-chart.tsx, src/lib/pie-chart.ts):
+     --pie-1..13 = one hue per stage, --pie-completed/-in-progress/-not-started
+     = the home page status split. Kept separate from --chart-* (grayscale). */
+  --pie-1: oklch(0.62 0.19 280);
+  --pie-2: oklch(0.65 0.17 245);
+  --pie-3: oklch(0.7 0.14 215);
+  --pie-4: oklch(0.7 0.14 185);
+  --pie-5: oklch(0.7 0.16 160);
+  --pie-6: oklch(0.72 0.17 135);
+  --pie-7: oklch(0.78 0.16 105);
+  --pie-8: oklch(0.8 0.16 80);
+  --pie-9: oklch(0.74 0.17 55);
+  --pie-10: oklch(0.67 0.2 35);
+  --pie-11: oklch(0.63 0.22 15);
+  --pie-12: oklch(0.64 0.22 350);
+  --pie-13: oklch(0.6 0.22 320);
+  --pie-completed: oklch(0.696 0.17 162.48);
+  --pie-in-progress: oklch(0.685 0.169 237.323);
+  --pie-not-started: oklch(0.87 0 0);
+  --pie-remaining: oklch(0.92 0 0);
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -115,6 +135,23 @@
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
+  --pie-1: oklch(0.72 0.17 280);
+  --pie-2: oklch(0.74 0.15 245);
+  --pie-3: oklch(0.77 0.13 215);
+  --pie-4: oklch(0.78 0.13 185);
+  --pie-5: oklch(0.78 0.16 160);
+  --pie-6: oklch(0.8 0.17 135);
+  --pie-7: oklch(0.85 0.16 105);
+  --pie-8: oklch(0.85 0.15 80);
+  --pie-9: oklch(0.79 0.16 55);
+  --pie-10: oklch(0.74 0.18 35);
+  --pie-11: oklch(0.71 0.2 15);
+  --pie-12: oklch(0.72 0.2 350);
+  --pie-13: oklch(0.7 0.2 320);
+  --pie-completed: oklch(0.765 0.177 163.223);
+  --pie-in-progress: oklch(0.746 0.16 232.661);
+  --pie-not-started: oklch(0.4 0 0);
+  --pie-remaining: oklch(0.33 0 0);
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.488 0.243 264.376);

@@ -37,6 +37,8 @@ export type SiteRanking = {
   name: string;
   pct: number;
   completed: number;
+  inProgress: number;
+  notStarted: number;
   total: number;
   origin: "SHEET" | "WEBSITE";
 };
@@ -61,6 +63,8 @@ export async function getDashboardRanking(): Promise<SiteRanking[]> {
         name: site.name,
         pct: stats.pct,
         completed: stats.completed,
+        inProgress: stats.inProgress,
+        notStarted: stats.notStarted,
         total: stats.total,
         origin: site.origin,
       };

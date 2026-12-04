@@ -13,6 +13,8 @@ import { getSiteDetail, getAssignedSiteName, getAssignedStageNos } from "@/lib/d
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { PieChart } from "@/components/pie-chart";
+import { stageContributionItems } from "@/lib/pie-chart";
 import { linkifyText } from "@/lib/dashboard-site-input";
 import { EditSiteDialog } from "../_components/edit-site-dialog";
 import { DeleteSiteDialog } from "../_components/delete-site-dialog";
@@ -111,18 +113,19 @@ export default async function DashboardSitePage(props: PageProps<"/dashboard/[si
       />
 
       <Card>
+        <CardHeader>
+          <CardTitle className="text-sm text-muted-foreground">Overall progress · contribution of each stage</CardTitle>
+        </CardHeader>
         <CardContent>
-          <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="text-sm font-medium text-muted-foreground">Overall progress</span>
-            <span className="text-lg font-semibold">{overallPct}%</span>
-          </div>
-          <div className="h-2.5 overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-400"
-              style={{ width: `${overallPct}%` }}
-            />
-          </div>
-          <p className="mt-1.5 text-xs text-muted-foreground">
+          <PieChart
+            items={stageContributionItems(site.stages)}
+            centerValue={site.overall.total > 0 ? `${overallPct}%` : "—"}
+            centerLabel={site.overall.total > 0 ? "overall" : "No steps"}
+            ariaLabel={`${site.name} overall progress ${overallPct}%, split by stage`}
+            size={240}
+            legend="full"
+          />
+          <p className="mt-4 text-xs text-muted-foreground">
             {site.overall.completed} completed · {site.overall.inProgress} in progress · {site.overall.notStarted} not
             started · {site.overall.notRequired} not required
           </p>
