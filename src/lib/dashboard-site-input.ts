@@ -74,7 +74,37 @@ export const updateDashboardSiteDetailsSchema = z.object({
   deptLinksText: deptLinksTextSchema,
 });
 
-export const STEP_STATUSES = ["NOT_STARTED", "IN_PROGRESS", "COMPLETED", "NOT_REQUIRED"] as const;
+export const STAGE_LINK_TITLE_MAX = 80;
+export const STAGE_LINK_URL_MAX = 2000;
+/** Per stage per site — the three-dot box is a shortcut list, not a file store. */
+export const STAGE_LINKS_PER_STAGE_MAX = 20;
+
+/** One link in a stage tile's three-dot box (Admin-managed). Both fields required; URL must be http(s) because it ends up in an href. */
+export const stageLinkSchema = z.object({
+  title: z
+    .string({ error: "Title is required." })
+    .transform(collapseSpaces)
+    .pipe(
+      z
+        .string()
+        .min(1, "Title is required.")
+        .max(STAGE_LINK_TITLE_MAX, `Title must be at most ${STAGE_LINK_TITLE_MAX} characters.`)
+        .refine((v) => !CONTROL_CHARS.test(v), "Title contains invalid characters.")
+    ),
+  url: z
+    .string({ error: "Link is required." })
+    .transform((v) => v.trim())
+    .pipe(
+      z
+        .string()
+        .min(1, "Link is required.")
+        .max(STAGE_LINK_URL_MAX, `Link must be at most ${STAGE_LINK_URL_MAX} characters.`)
+        .refine((v) => !CONTROL_CHARS.test(v), "Link contains invalid characters.")
+        .refine(isHttpUrl, "Link must be a valid http(s) URL.")
+    ),
+});
+
+export const STEP_STATUSES =["NOT_STARTED", "IN_PROGRESS", "COMPLETED", "NOT_REQUIRED"] as const;
 export type StepStatusValue = (typeof STEP_STATUSES)[number];
 
 export const updateDashboardStepSchema = z.object({

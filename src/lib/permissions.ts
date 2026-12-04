@@ -159,6 +159,11 @@ export function canEditDashboardSite(user: Pick<CurrentUser, "role">): boolean {
   return user.role === "ADMIN";
 }
 
+/** Adding / editing / deleting the links in a stage tile's three-dot box (any Dashboard site, sheet or website origin) — Admin only. Everyone who can see the site may view them. */
+export function canManageStageLinks(user: Pick<CurrentUser, "role">): boolean {
+  return user.role === "ADMIN";
+}
+
 /** Permanently deleting a website-created Dashboard site (and its linked Tracker/BOQ/Operations BOQ data) - Admin only. */
 export function canDeleteDashboardSite(user: Pick<CurrentUser, "role">): boolean {
   return user.role === "ADMIN";

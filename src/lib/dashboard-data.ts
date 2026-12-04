@@ -74,6 +74,8 @@ export async function getDashboardRanking(): Promise<SiteRanking[]> {
 
 export type StageSummary = { stageNo: number; stageName: string; completed: number; applicable: number; pct: number };
 
+export type StageLink = { id: string; title: string; url: string };
+
 export type SiteDetail = {
   id: string;
   name: string;
@@ -82,6 +84,8 @@ export type SiteDetail = {
   driveFolderUrl: string | null;
   overall: SiteStats;
   stages: StageSummary[];
+  /** Admin-added links per stage number (the three-dot box); a stage with none has no key. */
+  stageLinks: Record<number, StageLink[]>;
 };
 
 export async function getSiteDetail(siteName: string): Promise<SiteDetail | null> {
@@ -90,8 +94,18 @@ export async function getSiteDetail(siteName: string): Promise<SiteDetail | null
   });
   if (!site) return null;
 
-  const counts = await loadLeafStepCounts([site.id]);
+  const [counts, linkRows] = await Promise.all([
+    loadLeafStepCounts([site.id]),
+    db.dashboardStageLink.findMany({
+      where: { siteId: site.id },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, stageNo: true, title: true, url: true },
+    }),
+  ]);
   const overall = computeSiteStats(expandLeafCounts(counts));
+
+  const stageLinks: Record<number, StageLink[]> = {};
+  for (const l of linkRows) (stageLinks[l.stageNo] ??= []).push({ id: l.id, title: l.title, url: l.url });
 
   const stageNames = new Map<number, string>();
   for (const row of counts) {
@@ -114,7 +128,17 @@ export async function getSiteDetail(siteName: string): Promise<SiteDetail | null
     driveFolderUrl: site.driveFolderUrl,
     overall,
     stages,
+    stageLinks,
   };
+}
+
+/** Links of one stage of one site, oldest first (the stage page's three-dot box). */
+export async function getStageLinks(siteId: string, stageNo: number): Promise<StageLink[]> {
+  return db.dashboardStageLink.findMany({
+    where: { siteId, stageNo },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, title: true, url: true },
+  });
 }
 
 export type StepNode = {

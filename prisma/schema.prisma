@@ -696,7 +696,25 @@ model DashboardSite {
 
   steps       DashboardStep[]
   assignments DashboardSiteAssignment[]
+  stageLinks  DashboardStageLink[]
   onboarding  StoreOnboarding?
+}
+
+/// Admin-added shortcut links shown in the three-dot box of one stage tile of
+/// one site (Drive folders, docs ...). Website-native data: no sync touches it,
+/// it exists for sheet-origin and website-origin sites alike, and cascades with
+/// the site. Order = createdAt. Who added/changed it is in the AuditEvent.
+model DashboardStageLink {
+  id        String        @id @default(cuid())
+  siteId    String
+  site      DashboardSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  stageNo   Int
+  title     String
+  url       String
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([siteId, stageNo])
 }
 
 /// One row per (site, stage, step) leaf or parent. Parents (isParent=true)

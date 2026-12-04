@@ -7,6 +7,9 @@ import {
   isHttpUrl,
   linkifyText,
   normalizeSiteName,
+  stageLinkSchema,
+  STAGE_LINK_TITLE_MAX,
+  STAGE_LINK_URL_MAX,
   updateDashboardStepSchema,
 } from "./dashboard-site-input";
 
@@ -102,5 +105,39 @@ describe("delete-site confirmation phrase", () => {
     expect(isDeleteSiteConfirmed("Tulsi Pune", "")).toBe(false);
     expect(isDeleteSiteConfirmed("Tulsi Pune", null)).toBe(false);
     expect(isDeleteSiteConfirmed("Tulsi Pune", undefined)).toBe(false);
+  });
+});
+
+describe("stageLinkSchema (three-dot links box)", () => {
+  const ok = { title: "Franchise agreement", url: "https://drive.google.com/drive/folders/abc" };
+
+  it("accepts a normal title + http(s) link and trims / collapses whitespace", () => {
+    expect(stageLinkSchema.parse(ok)).toEqual(ok);
+    expect(stageLinkSchema.parse({ title: "  Legal   docs \n", url: "  http://example.com/x  " })).toEqual({
+      title: "Legal docs",
+      url: "http://example.com/x",
+    });
+  });
+
+  it("requires both fields", () => {
+    expect(stageLinkSchema.safeParse({ ...ok, title: "   " }).success).toBe(false);
+    expect(stageLinkSchema.safeParse({ ...ok, url: "" }).success).toBe(false);
+    expect(stageLinkSchema.safeParse({ url: ok.url }).success).toBe(false);
+    expect(stageLinkSchema.safeParse({ title: ok.title }).success).toBe(false);
+    expect(stageLinkSchema.safeParse({ title: null, url: null }).success).toBe(false);
+  });
+
+  it("rejects anything that is not http(s) — the value ends up in an href", () => {
+    for (const url of ["javascript:alert(1)", "data:text/html,<b>x</b>", "ftp://x.com/a", "drive.google.com/x", "//evil.com", "not a url"]) {
+      expect(stageLinkSchema.safeParse({ ...ok, url }).success, url).toBe(false);
+    }
+  });
+
+  it("rejects control characters and over-long values", () => {
+    expect(stageLinkSchema.safeParse({ ...ok, title: "bad\u0000title" }).success).toBe(false);
+    expect(stageLinkSchema.safeParse({ ...ok, url: "https://x.com/a\u0007b" }).success).toBe(false);
+    expect(stageLinkSchema.safeParse({ ...ok, title: "a".repeat(STAGE_LINK_TITLE_MAX) }).success).toBe(true);
+    expect(stageLinkSchema.safeParse({ ...ok, title: "a".repeat(STAGE_LINK_TITLE_MAX + 1) }).success).toBe(false);
+    expect(stageLinkSchema.safeParse({ ...ok, url: "https://x.com/" + "a".repeat(STAGE_LINK_URL_MAX) }).success).toBe(false);
   });
 });

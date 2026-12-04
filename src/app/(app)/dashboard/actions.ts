@@ -11,6 +11,7 @@ import {
   canCreateDashboardSite,
   canEditDashboardSite,
   canDeleteDashboardSite,
+  canManageStageLinks,
 } from "@/lib/permissions";
 import { canEditStep } from "@/lib/dashboard-access";
 import { countByStage, diffAssignments, setUserSiteAssignmentsSchema } from "@/lib/dashboard-assignment-input";
@@ -19,6 +20,8 @@ import { createWebsiteSiteInTx, findSiteSlots } from "@/lib/dashboard-site-creat
 import {
   createDashboardSiteSchema,
   isDeleteSiteConfirmed,
+  stageLinkSchema,
+  STAGE_LINKS_PER_STAGE_MAX,
   updateDashboardSiteDetailsSchema,
   updateDashboardStepSchema,
 } from "@/lib/dashboard-site-input";
@@ -191,6 +194,121 @@ export async function updateDashboardStep(stepId: string, status: string, remark
       oldValue: { status: step.status, remark: step.remark },
       newValue: { status: data.status, remark: data.remark },
       reference: step.label,
+    });
+  });
+
+  revalidateDashboard();
+  return { success: true };
+}
+
+/**
+ * Stage links (the three-dot box on a stage tile). Admin only, any site (sheet or
+ * website origin: the links have their own table, nothing the sheet owns is
+ * touched). Called straight from the client, so each action re-checks the role
+ * first and validates every input itself; a forged call by a non-admin is refused
+ * here no matter what the UI showed. One transaction = write + audit event.
+ */
+export async function addDashboardStageLink(
+  siteId: string,
+  stageNo: number,
+  title: string,
+  url: string
+): Promise<ActionState> {
+  const user = await requireUser();
+  if (!canManageStageLinks(user)) return { error: NO_PERMISSION };
+
+  if (typeof siteId !== "string" || !siteId || !Number.isInteger(stageNo)) return { error: "Invalid request." };
+  const parsed = stageLinkSchema.safeParse({ title, url });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  const data = parsed.data;
+
+  const [site, stageStepCount] = await Promise.all([
+    db.dashboardSite.findUnique({ where: { id: siteId }, select: { id: true, name: true } }),
+    db.dashboardStep.count({ where: { siteId, stageNo } }),
+  ]);
+  if (!site) return { error: "Site not found." };
+  if (stageStepCount === 0) return { error: "This site has no such stage." };
+
+  const result = await db.$transaction(async (tx) => {
+    const existing = await tx.dashboardStageLink.count({ where: { siteId, stageNo } });
+    if (existing >= STAGE_LINKS_PER_STAGE_MAX) return "LIMIT" as const;
+    const link = await tx.dashboardStageLink.create({
+      data: { siteId, stageNo, title: data.title, url: data.url },
+      select: { id: true },
+    });
+    await writeAuditEvent(tx, {
+      actor: user,
+      entityType: "DashboardStageLink",
+      entityId: link.id,
+      action: "CREATE",
+      newValue: { siteId, stageNo, title: data.title, url: data.url },
+      reference: `Stage ${stageNo} link on ${site.name}`,
+    });
+    return "OK" as const;
+  });
+  if (result === "LIMIT") return { error: `A stage can have at most ${STAGE_LINKS_PER_STAGE_MAX} links.` };
+
+  revalidateDashboard();
+  return { success: true };
+}
+
+export async function updateDashboardStageLink(linkId: string, title: string, url: string): Promise<ActionState> {
+  const user = await requireUser();
+  if (!canManageStageLinks(user)) return { error: NO_PERMISSION };
+
+  if (typeof linkId !== "string" || !linkId) return { error: "Invalid request." };
+  const parsed = stageLinkSchema.safeParse({ title, url });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  const data = parsed.data;
+
+  const existing = await db.dashboardStageLink.findUnique({
+    where: { id: linkId },
+    select: { id: true, siteId: true, stageNo: true, title: true, url: true, site: { select: { name: true } } },
+  });
+  if (!existing) return { error: "Link not found. It may already have been deleted." };
+  if (existing.title === data.title && existing.url === data.url) return { success: true };
+
+  await db.$transaction(async (tx) => {
+    await tx.dashboardStageLink.update({ where: { id: linkId }, data: { title: data.title, url: data.url } });
+    await writeAuditEvent(tx, {
+      actor: user,
+      entityType: "DashboardStageLink",
+      entityId: linkId,
+      action: "UPDATE",
+      oldValue: { siteId: existing.siteId, stageNo: existing.stageNo, title: existing.title, url: existing.url },
+      newValue: { siteId: existing.siteId, stageNo: existing.stageNo, title: data.title, url: data.url },
+      reference: `Stage ${existing.stageNo} link on ${existing.site.name}`,
+    });
+  });
+
+  revalidateDashboard();
+  return { success: true };
+}
+
+export async function deleteDashboardStageLink(linkId: string): Promise<ActionState> {
+  const user = await requireUser();
+  if (!canManageStageLinks(user)) return { error: NO_PERMISSION };
+  if (typeof linkId !== "string" || !linkId) return { error: "Invalid request." };
+
+  const existing = await db.dashboardStageLink.findUnique({
+    where: { id: linkId },
+    select: { id: true, siteId: true, stageNo: true, title: true, url: true, site: { select: { name: true } } },
+  });
+  // Already gone (e.g. deleted in another tab): the outcome the admin wanted, so not an error.
+  if (!existing) {
+    revalidateDashboard();
+    return { success: true };
+  }
+
+  await db.$transaction(async (tx) => {
+    await tx.dashboardStageLink.deleteMany({ where: { id: linkId } });
+    await writeAuditEvent(tx, {
+      actor: user,
+      entityType: "DashboardStageLink",
+      entityId: linkId,
+      action: "DELETE",
+      oldValue: { siteId: existing.siteId, stageNo: existing.stageNo, title: existing.title, url: existing.url },
+      reference: `Stage ${existing.stageNo} link on ${existing.site.name}`,
     });
   });
 

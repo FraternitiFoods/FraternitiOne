@@ -7,6 +7,7 @@ import {
   canEditDashboardSite,
   canDeleteDashboardSite,
   canAssignDashboardTasks,
+  canManageStageLinks,
 } from "@/lib/permissions";
 import { openableStageNos } from "@/lib/dashboard-access";
 import { getSiteDetail, getAssignedSiteName, getAssignedStageNos } from "@/lib/dashboard-data";
@@ -17,6 +18,7 @@ import { PieChart } from "@/components/pie-chart";
 import { stageContributionItems } from "@/lib/pie-chart";
 import { linkifyText } from "@/lib/dashboard-site-input";
 import { EditSiteDialog } from "../_components/edit-site-dialog";
+import { StageLinksButton } from "../_components/stage-links-button";
 import { DeleteSiteDialog } from "../_components/delete-site-dialog";
 
 /**
@@ -47,6 +49,7 @@ export default async function DashboardSitePage(props: PageProps<"/dashboard/[si
   const canEdit = isWebsiteSite && canEditDashboardSite(user);
   const canDelete = isWebsiteSite && canDeleteDashboardSite(user);
   const canAssign = isWebsiteSite && canAssignDashboardTasks(user);
+  const canManageLinks = canManageStageLinks(user);
 
   const assignedStageNos =
     user.role === "ADMIN" || isFranchisee ? new Set<number>() : await getAssignedStageNos(user.id, site.id);
@@ -145,7 +148,10 @@ export default async function DashboardSitePage(props: PageProps<"/dashboard/[si
               <CardHeader>
                 <CardTitle className="flex items-center justify-between gap-2 text-sm">
                   <span>Stage {stage.stageNo}</span>
-                  {!isOpenable && <Lock className="size-3.5 text-muted-foreground" aria-label="Not assigned to you" />}
+                  {/* Right padding keeps the lock / title clear of the three-dot button overlaid at the tile's top-right. */}
+                  {!isOpenable && (
+                    <Lock className="mr-9 size-3.5 text-muted-foreground" aria-label="Not assigned to you" />
+                  )}
                 </CardTitle>
                 <p className="truncate text-xs text-muted-foreground">{stage.stageName}</p>
               </CardHeader>
@@ -162,17 +168,30 @@ export default async function DashboardSitePage(props: PageProps<"/dashboard/[si
               </CardContent>
             </Card>
           );
-          return isOpenable ? (
-            <Link
-              key={stage.stageNo}
-              href={`/dashboard/${encodeURIComponent(site.name)}/${stage.stageNo}`}
-              prefetch={false} // 13 stage cards: prefetching all of them fired ~13 server renders per page view
-            >
-              {card}
-            </Link>
-          ) : (
-            <div key={stage.stageNo} aria-disabled="true" data-locked="true">
-              {card}
+          // The three-dot button is a SIBLING of the link (a button nested in an <a> is invalid and would navigate), laid over the tile's top-right.
+          return (
+            <div key={stage.stageNo} className="relative">
+              {isOpenable ? (
+                <Link
+                  href={`/dashboard/${encodeURIComponent(site.name)}/${stage.stageNo}`}
+                  prefetch={false} // 13 stage cards: prefetching all of them fired ~13 server renders per page view
+                  className="block h-full"
+                >
+                  {card}
+                </Link>
+              ) : (
+                <div aria-disabled="true" data-locked="true" className="h-full">
+                  {card}
+                </div>
+              )}
+              <StageLinksButton
+                siteId={site.id}
+                stageNo={stage.stageNo}
+                stageName={stage.stageName}
+                links={site.stageLinks[stage.stageNo] ?? []}
+                canManage={canManageLinks}
+                className="absolute top-2 right-2"
+              />
             </div>
           );
         })}
