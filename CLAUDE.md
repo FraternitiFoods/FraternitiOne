@@ -318,13 +318,20 @@ Code last.
 
 @AGENTS.md
 
-### Verification standard (every session, no exceptions)
+### Owner context (read every session)
 
-Before reporting any change as done, run `pnpm run typecheck && pnpm run lint && pnpm run test`. CI (`.github/workflows/ci.yml`) runs the same three on every push/PR to `dev`/`main` — treat a red CI run as a blocker, not a nice-to-know.
+@.claude/context/about-me.md
+@.claude/context/working-agreement.md
+@.claude/context/business-context.md
+@.claude/context/codebase-map.md
 
-CI also runs an `e2e` job: a real Chromium Playwright pass (`scripts/ci-smoke.ts`) against a throwaway Postgres service container + `pnpm dev`. On the `new` branch (plan.md milestone M0 onward) this covers login, the internal-only 403 gate on `/site-boq`, and the post-login landing route — extend it alongside each Site BOQ milestone rather than rewriting it wholesale. A PR that touches `src/`, `prisma/`, or `scripts/` without touching `plan.md` also gets a non-blocking warning annotation (`docs-reminder` job) — it's a nudge, not a gate; use judgment for genuinely trivial fixes.
+If anything below conflicts with `working-agreement.md`, `working-agreement.md` wins (it is newer).
 
-For anything touching a route, page, Server Action, or UI component: that is not covered by the three commands above and needs an actual browser pass, not just a type-check. This repo's convention (see `plan.md`, section 10 "Build order and acceptance checks") is a real Playwright session against the local dev DB — reuse or extend one of `scripts/tmp-e2e-*.ts` (run with `npx tsx scripts/<name>.ts` against a running `pnpm dev`) rather than inventing a new one-off script per feature. Delete throwaway test data/B2 objects afterward; the `tmp-e2e-*.ts` scripts themselves are kept (not throwaway) and follow the one-command-per-file pattern already in `scripts/`.
+### Verification standard (changed 2026-12-07 by the owner)
+
+Before reporting a change as done, run `pnpm run typecheck && pnpm run lint && pnpm run test`. CI (`.github/workflows/ci.yml`) runs the same on every push/PR, so treat a red CI run as a blocker.
+
+**No Playwright / browser pass by default.** The owner tests the UI by hand. For anything touching a route, page, Server Action or UI component, finish with a short click-through checklist of what to check in the browser, and say plainly that no browser pass was run. Run a `scripts/tmp-e2e-*.ts` check only if the owner asks (reuse or extend an existing one; the cleanup rules below then apply in full). CI's own `e2e` job (`scripts/ci-smoke.ts`) is unchanged; extend it alongside each Site BOQ milestone. A PR touching `src/`, `prisma/` or `scripts/` without touching `plan.md` gets a non-blocking `docs-reminder` warning.
 
 Log what was actually verified — and what wasn't — as a dated entry under plan.md's "## Progress log" section (bottom of the file: date, milestone, what was verified, what's still pending or needs a human) in the same session as the change, not after the fact. This has slipped before when deferred — don't defer it.
 

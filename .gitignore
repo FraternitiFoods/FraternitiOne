@@ -65,3 +65,6 @@ design-reference/
 # RM seed handoff (contains the live sheet script with hardcoded addresses, and exported business data)
 /rm-sheet-script/
 /rm_seed/
+
+# Personal owner-context files for Claude (imported by CLAUDE.md, kept local)
+/.claude/context/
