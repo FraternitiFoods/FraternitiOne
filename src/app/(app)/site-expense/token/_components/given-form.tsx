@@ -1,12 +1,12 @@
 "use client";
 
 import { useActionState, useEffect } from "react";
+import { GIVEN_FORM_ID } from "./given-form-id";
 import { toast } from "sonner";
 import { saveTokenGiven, type TokenActionState } from "../actions";
 import { Button } from "@/components/ui/button";
 
 /** The id the Given inputs in the tables point at with their `form` attribute, so the table itself never sits inside a <form> (the line dialogs live in it too). */
-export const GIVEN_FORM_ID = "token-given-form";
 
 export function GivenForm({ date }: { date: string }) {
   const [state, action, pending] = useActionState<TokenActionState, FormData>(saveTokenGiven.bind(null, date), undefined);

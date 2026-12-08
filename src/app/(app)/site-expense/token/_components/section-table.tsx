@@ -16,7 +16,7 @@ import {
   type Totals,
 } from "@/lib/site-expense-token-calc";
 import { money } from "../../_components/format-money";
-import { GIVEN_FORM_ID } from "./given-form";
+import { GIVEN_FORM_ID } from "./given-form-id";
 import { LineDialog } from "./line-dialog";
 import { DeleteLineButton } from "./delete-line-button";
 
