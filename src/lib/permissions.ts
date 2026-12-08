@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { CurrentUser } from "@/lib/session";
+import type { ExpenseScope } from "@/lib/site-expense-calc";
 import {
   BOQ_EDIT_ROLES,
   BOQ_VIEW_ROLES,
@@ -12,6 +13,11 @@ import {
   OPS_BOQ_EDIT_ROLES,
   PAYMENT_REVIEW_ROLES,
   PO_ROLES,
+  SITE_EXPENSE_ACCOUNTS_ROLES,
+  SITE_EXPENSE_ADMIN_ROLES,
+  SITE_EXPENSE_APPROVE_ROLES,
+  SITE_EXPENSE_SUBMIT_ROLES,
+  SITE_EXPENSE_VIEW_ROLES,
   TRACKER_EDIT_ROLES,
   isExternalRole,
 } from "@/lib/role-access";
@@ -248,4 +254,102 @@ export function canViewOnboarding(
 ): boolean {
   if (isExternalRole(user.role)) return onboarding.franchiseeUserId === user.id;
   return ONBOARDING_VIEW_ROLES.includes(user.role);
+}
+
+// --- Site Expense (docs/site-expense/site-expense-handoff.md section 4) ---
+// Pure role checks; the role sets live in role-access.ts. Every Server Action
+// and Route Handler must call these on the server, not just hide UI.
+
+/** Any /site-expense page: 403 for everyone else. */
+export function canViewSiteExpense(user: Pick<CurrentUser, "role">): boolean {
+  return SITE_EXPENSE_VIEW_ROLES.includes(user.role);
+}
+
+/** Submit a new expense. */
+export function canSubmitSiteExpense(user: Pick<CurrentUser, "role">): boolean {
+  return SITE_EXPENSE_SUBMIT_ROLES.includes(user.role);
+}
+
+/** Tick / untick an approver slot (the slot itself must also be linked to this user). */
+export function canApproveSiteExpense(user: Pick<CurrentUser, "role">): boolean {
+  return SITE_EXPENSE_APPROVE_ROLES.includes(user.role);
+}
+
+/** Received, Pay Type, Token fields, final Budget Category, proof, Token, Contracts, Godown. */
+export function canManageSiteExpenseAccounts(user: Pick<CurrentUser, "role">): boolean {
+  return SITE_EXPENSE_ACCOUNTS_ROLES.includes(user.role);
+}
+
+/** Settings (categories, approver slots, option lists, site access), edit/delete any expense. */
+export function canAdminSiteExpense(user: Pick<CurrentUser, "role">): boolean {
+  return SITE_EXPENSE_ADMIN_ROLES.includes(user.role);
+}
+
+/**
+ * Which expense rows this user may see in the Entry Desk and site ledgers
+ * (handoff section 4): office roles (approver / accounts / admin) see all,
+ * a supervisor sees only the entries they created, a read-only viewer sees
+ * none of the row-level pages (dashboards and reports only).
+ */
+export function siteExpenseScope(user: Pick<CurrentUser, "role">): ExpenseScope {
+  if (canApproveSiteExpense(user) || canManageSiteExpenseAccounts(user) || canAdminSiteExpense(user)) return "ALL";
+  if (canSubmitSiteExpense(user)) return "OWN";
+  return "NONE";
+}
+
+/**
+ * Overview and Reports are read-only roll-ups. Everyone who may open the module
+ * sees the company-wide picture (a read-only Viewer included); only a
+ * supervisor is limited, to the entries they created themselves.
+ */
+export function siteExpenseReportScope(user: Pick<CurrentUser, "role">): "ALL" | "OWN" {
+  return siteExpenseScope(user) === "OWN" ? "OWN" : "ALL";
+}
+
+/**
+ * The site Budget tab sums every approved entry of a site, so it is for roles
+ * that may see all rows (a supervisor would otherwise learn about entries that
+ * are not theirs). Editing it (project info, Expected, categories) is Admin only.
+ */
+export function canViewSiteExpenseBudget(user: Pick<CurrentUser, "role">): boolean {
+  return siteExpenseScope(user) === "ALL";
+}
+
+/**
+ * The Token (a day's "send this money" list) is for the office roles that see
+ * every entry: Accounts, Admin and approvers (read-only for approvers). A
+ * supervisor never sees it. Recording Given amounts and typing vendor / misc
+ * lines is Accounts' job.
+ */
+export function canViewSiteExpenseToken(user: Pick<CurrentUser, "role">): boolean {
+  return siteExpenseScope(user) === "ALL";
+}
+
+export function canEditSiteExpenseToken(user: Pick<CurrentUser, "role">): boolean {
+  return canManageSiteExpenseAccounts(user);
+}
+
+/**
+ * Contracts and Godown (handoff section 4: "Accounts: Token, Contracts,
+ * Godown"). Every role that sees all entries may look; recording is Accounts /
+ * Admin; deleting a contract is Admin only. A supervisor sees neither.
+ */
+export function canViewSiteExpenseContracts(user: Pick<CurrentUser, "role">): boolean {
+  return siteExpenseScope(user) === "ALL";
+}
+
+export function canEditSiteExpenseContracts(user: Pick<CurrentUser, "role">): boolean {
+  return canManageSiteExpenseAccounts(user);
+}
+
+export function canDeleteSiteExpenseContract(user: Pick<CurrentUser, "role">): boolean {
+  return canAdminSiteExpense(user);
+}
+
+export function canViewSiteExpenseGodown(user: Pick<CurrentUser, "role">): boolean {
+  return siteExpenseScope(user) === "ALL";
+}
+
+export function canEditSiteExpenseGodown(user: Pick<CurrentUser, "role">): boolean {
+  return canManageSiteExpenseAccounts(user);
 }

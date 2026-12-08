@@ -67,3 +67,15 @@ describe("role-access — landing page", () => {
     expect(landingPathForRole("FRANCHISEE", "LOI_COMPLETE")).toBe("/dashboard");
   });
 });
+
+describe("role-access — Site Expense (Admin only for now)", () => {
+  it("only ADMIN sees the Site Expense module", () => {
+    const roles: Role[] = [
+      "FRANCHISEE", "SALES", "LEGAL", "INTERIORS", "PROJECT_MANAGER", "ACCOUNTS",
+      "HR", "CULINARY", "MARKETING", "OPERATIONS", "MANAGEMENT", "ADMIN",
+    ];
+    for (const role of roles) {
+      expect(canSeeModule(role, "site-expense"), role).toBe(role === "ADMIN");
+    }
+  });
+});

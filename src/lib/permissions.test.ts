@@ -27,6 +27,21 @@ import {
   canCompanySign,
   canManageOnboardingAdmin,
   canViewOnboarding,
+  canViewSiteExpense,
+  canSubmitSiteExpense,
+  canApproveSiteExpense,
+  canManageSiteExpenseAccounts,
+  canAdminSiteExpense,
+  siteExpenseScope,
+  canViewSiteExpenseBudget,
+  siteExpenseReportScope,
+  canViewSiteExpenseToken,
+  canEditSiteExpenseToken,
+  canViewSiteExpenseContracts,
+  canEditSiteExpenseContracts,
+  canDeleteSiteExpenseContract,
+  canViewSiteExpenseGodown,
+  canEditSiteExpenseGodown,
 } from "./permissions";
 
 /** Every value of the Role enum — a new role must be added here and decided in plan.md section 12. */
@@ -132,5 +147,64 @@ describe("permissions — store onboarding role matrix", () => {
     expect(canViewOnboarding({ role: "FRANCHISEE", id: "u1" }, { franchiseeUserId: "u2" })).toBe(false);
     expect(canViewOnboarding({ role: "OPERATIONS", id: "x" }, { franchiseeUserId: "u1" })).toBe(false);
     expect(canViewOnboarding({ role: "LEGAL", id: "x" }, { franchiseeUserId: "u1" })).toBe(true);
+  });
+});
+
+describe("permissions — Site Expense (Admin only for now)", () => {
+  const roles: Role[] = [
+    "FRANCHISEE", "SALES", "LEGAL", "INTERIORS", "PROJECT_MANAGER", "ACCOUNTS",
+    "HR", "CULINARY", "MARKETING", "OPERATIONS", "MANAGEMENT", "ADMIN",
+  ];
+  const checks = [
+    canViewSiteExpense,
+    canSubmitSiteExpense,
+    canApproveSiteExpense,
+    canManageSiteExpenseAccounts,
+    canAdminSiteExpense,
+  ];
+
+  it("every Site Expense check is true for ADMIN and false for everyone else", () => {
+    for (const check of checks) {
+      for (const role of roles) {
+        expect(check({ role }), `${check.name} ${role}`).toBe(role === "ADMIN");
+      }
+    }
+  });
+});
+
+describe("permissions — Site Expense row scope", () => {
+  it("ADMIN sees all rows, everyone else none (until more roles are enabled)", () => {
+    expect(siteExpenseScope({ role: "ADMIN" })).toBe("ALL");
+    expect(siteExpenseScope({ role: "PROJECT_MANAGER" })).toBe("NONE");
+    expect(siteExpenseScope({ role: "FRANCHISEE" })).toBe("NONE");
+  });
+
+  it("Overview and Reports show the company picture to everyone who can open the module", () => {
+    expect(siteExpenseReportScope({ role: "ADMIN" })).toBe("ALL");
+    // No role is a supervisor-only role yet, so everyone else is "ALL" too once they can see the module at all.
+    expect(siteExpenseReportScope({ role: "PROJECT_MANAGER" })).toBe("ALL");
+  });
+
+  it("the Token is viewable by see-all roles and editable by Accounts / Admin only", () => {
+    expect(canViewSiteExpenseToken({ role: "ADMIN" })).toBe(true);
+    expect(canEditSiteExpenseToken({ role: "ADMIN" })).toBe(true);
+    for (const role of ["PROJECT_MANAGER", "SALES", "FRANCHISEE"] as const) {
+      expect(canViewSiteExpenseToken({ role }), role).toBe(false);
+      expect(canEditSiteExpenseToken({ role }), role).toBe(false);
+    }
+  });
+
+  it("Contracts and Godown: see-all roles view, Accounts / Admin record, Admin deletes a contract", () => {
+    const checks = [canViewSiteExpenseContracts, canEditSiteExpenseContracts, canDeleteSiteExpenseContract, canViewSiteExpenseGodown, canEditSiteExpenseGodown];
+    for (const check of checks) {
+      expect(check({ role: "ADMIN" }), check.name).toBe(true);
+      expect(check({ role: "PROJECT_MANAGER" }), check.name).toBe(false);
+      expect(check({ role: "FRANCHISEE" }), check.name).toBe(false);
+    }
+  });
+
+  it("the Budget tab needs the see-all scope", () => {
+    expect(canViewSiteExpenseBudget({ role: "ADMIN" })).toBe(true);
+    expect(canViewSiteExpenseBudget({ role: "PROJECT_MANAGER" })).toBe(false);
   });
 });

@@ -133,6 +133,16 @@ model User {
   paymentsReviewed             PaymentSubmission[]       @relation("PaymentReviewer")
   loiVersionsReleased          LoiVersion[]              @relation("LoiReleasedBy")
   esignAttemptsAsSigner        EsignAttempt[]            @relation("EsignSignerUser")
+  // --- site expense ---
+  approverSlots                ApproverSlot[]
+  siteExpenseAccess            SiteExpenseSiteAccess[]
+  expensesCreated              Expense[]                 @relation("ExpenseCreatedBy")
+  expensesDeleted              Expense[]                 @relation("ExpenseDeletedBy")
+  expenseFilesUploaded         ExpenseFile[]
+  expenseApprovals             ExpenseApproval[]
+  contractsEntered             Contract[]
+  stockInsEntered              StockIn[]
+  stockOutsSent                StockOut[]
 }
 
 /// Backs both the admin "invite" flow and self-service "forgot password".
@@ -259,6 +269,13 @@ model Site {
   purchaseOrders   PurchaseOrder[]
   trackerSiteSteps TrackerSiteStep[]
   opsBoqRows       OpsBoqRow[]
+  // --- site expense ---
+  expenses               Expense[]
+  siteExpenseBudgetInfo  SiteBudgetInfo?
+  siteExpenseBudgetLines SiteBudgetLine[]
+  siteExpenseContracts   Contract[]
+  siteExpenseStockOuts   StockOut[]
+  siteExpenseAccess      SiteExpenseSiteAccess[]
 }
 
 model Category {
@@ -1265,4 +1282,349 @@ model NotificationLog {
   sentAt       DateTime @default(now())
 
   @@index([onboardingId])
+}
+
+// ---------------------------------------------------------------------------
+// Site Expense module (docs/site-expense/site-expense-handoff.md).
+// Starts empty; the website is the master (no sheet sync). Money is
+// Decimal(14,2) rupees like the rest of the schema. Derived values (site
+// totals, budget actuals, contract paid/balance, stock on hand, KPIs) are
+// never stored.
+// ---------------------------------------------------------------------------
+
+/// Category.formGroup says which "What kind of spend?" list a category shows in
+/// on the supervisor form (NONE = reachable only via Entry Desk / Budget
+/// Category). Expense.formGroup is what the supervisor picked; OTHERS = they
+/// typed their own category name.
+enum ExpenseFormGroup {
+  MISTRI
+  MATERIAL
+  TRAVEL
+  OTHERS
+  NONE
+}
+
+enum ExpenseSource {
+  FORM
+  MANUAL
+  STOCK_OUT
+}
+
+enum ExpenseFileKind {
+  BILL
+  PROOF
+}
+
+/// Which configurable list an ExpenseOption belongs to (handoff D8 + section 6).
+enum ExpenseOptionKind {
+  PAYER
+  MODE
+  PAY_TYPE
+  TOKEN_SECTION
+}
+
+/// Budget category master (handoff D9). `mainGroup` carries its number prefix,
+/// e.g. "1. Construction Work & Labour", and is the grouping on the budget grid.
+model ExpenseCategory {
+  id        String           @id @default(cuid())
+  mainGroup String
+  name      String
+  sortOrder Int              @default(0)
+  formGroup ExpenseFormGroup @default(NONE)
+  isActive  Boolean          @default(true)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  expenses       Expense[]        @relation("ExpenseFormCategory")
+  budgetExpenses Expense[]        @relation("ExpenseBudgetCategory")
+  budgetLines    SiteBudgetLine[]
+
+  @@unique([mainGroup, name])
+}
+
+/// One of the approver ticks (handoff D7). `key` (SLOT_1..SLOT_3) is the stable
+/// identity; `label` ("Yash", "Karan Sir", ...) and the linked user are
+/// editable. Never hardcode names or emails.
+model ApproverSlot {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  label     String
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  approvals ExpenseApproval[]
+
+  @@index([userId])
+}
+
+/// Configurable option lists: payers, modes of payment, pay types (A/B/P),
+/// token sections. `value` is the stable code stored on rows; `label` is what
+/// people see and can be edited (handoff D8: the A/B/P meaning is not
+/// documented, so never hardcode it).
+model ExpenseOption {
+  id        String            @id @default(cuid())
+  kind      ExpenseOptionKind
+  value     String
+  label     String
+  sortOrder Int               @default(0)
+  isActive  Boolean           @default(true)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@unique([kind, value])
+}
+
+/// Which sites a supervisor may fill expenses for / see (handoff section 4).
+/// Admin ignores this table.
+model SiteExpenseSiteAccess {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  siteId    String
+  site      Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, siteId])
+  @@index([siteId])
+}
+
+/// One spend. `deletedAt` is a soft delete: EVERY read must filter it out so
+/// totals, budget and tokens never include a deleted row.
+model Expense {
+  id                 String           @id @default(cuid())
+  siteId             String
+  site               Site             @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  expenseDate        DateTime         @db.Date
+  enteredAt          DateTime         @default(now())
+  /// Name typed on the form (defaults to the logged-in user's name).
+  filledBy           String
+  createdByUserId    String?
+  createdBy          User?            @relation("ExpenseCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  formGroup          ExpenseFormGroup
+  /// Category chosen on the form. Null when formGroup = OTHERS (typed name).
+  categoryId         String?
+  category           ExpenseCategory? @relation("ExpenseFormCategory", fields: [categoryId], references: [id], onDelete: Restrict)
+  /// Final category set by Accounts; budget uses this, falling back to categoryId.
+  budgetCategoryId   String?
+  budgetCategory     ExpenseCategory? @relation("ExpenseBudgetCategory", fields: [budgetCategoryId], references: [id], onDelete: Restrict)
+  customCategoryName String?
+  /// Optional "from where to where" for Travel spends.
+  travelRoute        String?
+  /// Snapshot of the category name (or the typed name for OTHERS) at submit time.
+  particulars        String
+  details            String?
+  vendorBillDetails  String?
+  /// ExpenseOption.value (kind PAYER / MODE / PAY_TYPE / TOKEN_SECTION). Strings
+  /// because the lists are configurable. "SITE_SUPERVISOR" is the payer code
+  /// whose Received is entered by Accounts; any other payer auto-sets Received = Paid.
+  payer              String
+  modeOfPayment      String
+  amountPaid         Decimal          @db.Decimal(14, 2)
+  amountReceived     Decimal          @default(0) @db.Decimal(14, 2)
+  taxInvoice         Boolean          @default(false)
+  contractId         String?
+  contract           Contract?        @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  payType            String?
+  tokenDate          DateTime?        @db.Date
+  tokenSection       String?
+  tokenPaid          Boolean          @default(false)
+  /// Amounts Accounts has actually given for this entry, in the three Pay Type columns (A/B/P) of its day's Token.
+  /// Requested = amountPaid in the column of `payType`. tokenPaid follows: true once given >= requested.
+  tokenGivenA        Decimal          @default(0) @db.Decimal(14, 2)
+  tokenGivenB        Decimal          @default(0) @db.Decimal(14, 2)
+  tokenGivenP        Decimal          @default(0) @db.Decimal(14, 2)
+  source             ExpenseSource    @default(FORM)
+  deletedAt          DateTime?
+  deletedById        String?
+  deletedBy          User?            @relation("ExpenseDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  files     ExpenseFile[]
+  approvals ExpenseApproval[]
+  /// Set when source = STOCK_OUT (the StockOut owns the link).
+  stockOut  StockOut?
+
+  @@index([siteId, expenseDate])
+  @@index([enteredAt])
+  @@index([deletedAt])
+  @@index([contractId])
+  @@index([tokenDate])
+  @@index([createdByUserId])
+}
+
+/// Bill photos and payment proofs, stored privately in B2 (signed-URL access).
+model ExpenseFile {
+  id           String          @id @default(cuid())
+  expenseId    String
+  expense      Expense         @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  kind         ExpenseFileKind
+  /// Unique: one stored object can be attached to one expense only (also makes a double-submit a no-op).
+  storageKey   String          @unique
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  uploadedById String?
+  uploadedBy   User?           @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  uploadedAt   DateTime        @default(now())
+
+  @@index([expenseId])
+}
+
+/// Current tick state per (expense, slot). The append-only tick/untick history
+/// is written to AuditEvent (entityType "ExpenseApproval").
+model ExpenseApproval {
+  id        String       @id @default(cuid())
+  expenseId String
+  expense   Expense      @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  slotId    String
+  slot      ApproverSlot @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  approved  Boolean      @default(false)
+  byId      String?
+  by        User?        @relation(fields: [byId], references: [id], onDelete: SetNull)
+  at        DateTime     @default(now())
+
+  @@unique([expenseId, slotId])
+  @@index([slotId])
+}
+
+model SiteBudgetInfo {
+  id          String    @id @default(cuid())
+  siteId      String    @unique
+  site        Site      @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  projectName String?
+  startDate   DateTime? @db.Date
+  endDate     DateTime? @db.Date
+  location    String?
+  managerName String?
+  areaSqft    Decimal?  @db.Decimal(12, 2)
+  updatedAt   DateTime  @updatedAt
+}
+
+/// "Expected" amount for one category on one site. Actuals are computed.
+model SiteBudgetLine {
+  id             String          @id @default(cuid())
+  siteId         String
+  site           Site            @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  categoryId     String
+  category       ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  expectedAmount Decimal         @default(0) @db.Decimal(14, 2)
+  updatedAt      DateTime        @updatedAt
+
+  @@unique([siteId, categoryId])
+}
+
+model Contract {
+  id               String   @id @default(cuid())
+  /// "C-001" style, allocated in a transaction.
+  code             String   @unique
+  date             DateTime @db.Date
+  siteId           String
+  site             Site     @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  contractorName   String
+  scope            String
+  agreedPrice      Decimal  @db.Decimal(14, 2)
+  /// B2 key of the signed letter (private, signed-URL access).
+  signedLetterKey  String?
+  signedLetterName String?
+  enteredById      String?
+  enteredBy        User?    @relation(fields: [enteredById], references: [id], onDelete: SetNull)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  expenses Expense[]
+
+  @@index([siteId])
+}
+
+model StockItem {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  unit      String
+  minStock  Decimal  @default(0) @db.Decimal(12, 2)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  stockIns  StockIn[]
+  stockOuts StockOut[]
+}
+
+model StockIn {
+  id          String    @id @default(cuid())
+  date        DateTime  @db.Date
+  itemId      String
+  item        StockItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  qty         Decimal   @db.Decimal(12, 2)
+  rate        Decimal   @db.Decimal(14, 2)
+  vendor      String?
+  billNo      String?
+  enteredById String?
+  enteredBy   User?     @relation(fields: [enteredById], references: [id], onDelete: SetNull)
+  remark      String?
+  createdAt   DateTime  @default(now())
+
+  @@index([itemId])
+}
+
+/// Creating a StockOut also creates an Expense (source STOCK_OUT) in the same
+/// transaction; `expenseId` is the link.
+model StockOut {
+  id                String    @id @default(cuid())
+  date              DateTime  @db.Date
+  itemId            String
+  item              StockItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  qty               Decimal   @db.Decimal(12, 2)
+  siteId            String
+  site              Site      @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  /// Average rate at the time of dispatch.
+  rate              Decimal   @db.Decimal(14, 2)
+  sentById          String?
+  sentBy            User?     @relation(fields: [sentById], references: [id], onDelete: SetNull)
+  challanOrReceiver String?
+  remark            String?
+  expenseId         String?   @unique
+  expense           Expense?  @relation(fields: [expenseId], references: [id], onDelete: SetNull)
+  createdAt         DateTime  @default(now())
+
+  @@index([itemId])
+  @@index([siteId])
+}
+
+/// One token per date.
+model ExpenseToken {
+  id        String   @id @default(cuid())
+  date      DateTime @unique @db.Date
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lines ExpenseTokenLine[]
+}
+
+/// Manually typed lines for the Vendor/Contractors and Other/Misc sections.
+/// Site-section rows come from Expenses with this tokenDate. A/B/P columns map
+/// to the three configurable PAY_TYPE options.
+model ExpenseTokenLine {
+  id          String       @id @default(cuid())
+  tokenId     String
+  token       ExpenseToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  /// ExpenseOption.value of kind TOKEN_SECTION (VENDOR_CONTRACTORS or OTHER_MISC).
+  section     String
+  lineDate    DateTime?    @db.Date
+  location    String?
+  particulars String
+  requestedA  Decimal      @default(0) @db.Decimal(14, 2)
+  requestedB  Decimal      @default(0) @db.Decimal(14, 2)
+  requestedP  Decimal      @default(0) @db.Decimal(14, 2)
+  givenA      Decimal      @default(0) @db.Decimal(14, 2)
+  givenB      Decimal      @default(0) @db.Decimal(14, 2)
+  givenP      Decimal      @default(0) @db.Decimal(14, 2)
+  sortOrder   Int          @default(0)
+  createdAt   DateTime     @default(now())
+
+  @@index([tokenId])
 }

@@ -68,3 +68,5 @@ design-reference/
 
 # Personal owner-context files for Claude (imported by CLAUDE.md, kept local)
 /.claude/context/
+docs/site-expense/site-expense-handoff.md
+reference/Site_Exp_Sheet_export.txt

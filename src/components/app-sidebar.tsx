@@ -20,7 +20,7 @@ import type { Role } from "@prisma/client";
 type NavItem = { label: string; href: string | null; module: AppModule };
 
 /**
- * 5 items (plan.md section 2, extended by section 13 with Store Onboarding). All live. (The "Coming soon"
+ * 6 items (plan.md section 2, extended by section 13 with Store Onboarding and by docs/site-expense with Site Expense). All live. (The "Coming soon"
  * rendering below stays for any future item added with `href: null`.) Which
  * ones a role sees is decided by `canSeeModule` (src/lib/role-access.ts,
  * plan.md section 12) — the same sets the server-side permission checks use,
@@ -34,6 +34,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Site Tracker", href: "/site-tracker", module: "site-tracker" },
   { label: "Site BOQ", href: "/site-boq", module: "site-boq" },
   { label: "Operations BOQ", href: "/operations-boq", module: "operations-boq" },
+  { label: "Site Expense", href: "/site-expense", module: "site-expense" },
   { label: "Store Onboarding", href: "/store-onboarding", module: "store-onboarding" },
 ];
 

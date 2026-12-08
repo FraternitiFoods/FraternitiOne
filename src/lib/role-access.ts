@@ -10,7 +10,13 @@ import type { OnboardingStatus, Role } from "@prisma/client";
  * property of the role (see dashboard-access.ts).
  */
 
-export type AppModule = "dashboard" | "site-tracker" | "site-boq" | "operations-boq" | "store-onboarding";
+export type AppModule =
+  | "dashboard"
+  | "site-tracker"
+  | "site-boq"
+  | "operations-boq"
+  | "store-onboarding"
+  | "site-expense";
 
 /** The one external role. Dashboard shows them only their own assigned site; no other module. */
 export const EXTERNAL_ROLES: readonly Role[] = ["FRANCHISEE"];
@@ -61,6 +67,28 @@ export const LOI_PREPARE_ROLES: readonly Role[] = ["ADMIN", "LEGAL"];
 /** Company countersignature on the LOI. */
 export const COMPANY_SIGN_ROLES: readonly Role[] = ["ADMIN", "MANAGEMENT"];
 
+/**
+ * Site Expense (docs/site-expense/site-expense-handoff.md section 4). ADMIN
+ * only for now (owner decision, 2026-12-07). The handoff's five roles are kept
+ * as separate sets so widening later is an edit here, no migration:
+ *   Supervisor -> SUBMIT, Approver -> APPROVE, Accounts -> ACCOUNTS,
+ *   Viewer -> VIEW only. Which existing Role plays Supervisor/Approver
+ *   (e.g. PROJECT_MANAGER, MANAGEMENT) is still to be decided.
+ */
+export const SITE_EXPENSE_VIEW_ROLES: readonly Role[] = ["ADMIN"];
+
+/** Fill the New Expense form (limited to their sites via SiteExpenseSiteAccess; Admin sees all). */
+export const SITE_EXPENSE_SUBMIT_ROLES: readonly Role[] = ["ADMIN"];
+
+/** Tick / untick their own approver slot in the Entry Desk. */
+export const SITE_EXPENSE_APPROVE_ROLES: readonly Role[] = ["ADMIN"];
+
+/** Received, Pay Type, Token fields, final Budget Category, payment proof, Token, Contracts, Godown. */
+export const SITE_EXPENSE_ACCOUNTS_ROLES: readonly Role[] = ["ADMIN"];
+
+/** Settings, categories, approver slots, edit/delete any expense. */
+export const SITE_EXPENSE_ADMIN_ROLES: readonly Role[] = ["ADMIN"];
+
 export function isExternalRole(role: Role): boolean {
   return EXTERNAL_ROLES.includes(role);
 }
@@ -76,6 +104,8 @@ export function canSeeModule(role: Role, module: AppModule): boolean {
       return BOQ_VIEW_ROLES.includes(role);
     case "store-onboarding":
       return ONBOARDING_VIEW_ROLES.includes(role);
+    case "site-expense":
+      return SITE_EXPENSE_VIEW_ROLES.includes(role);
   }
 }
 
