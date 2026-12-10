@@ -1,0 +1,32 @@
+/* Tulsi Earnings styles. Imported only by src/app/tulsi/layout.tsx; every rule is scoped under .tulsi. */
+.tulsi {
+  --t-dark: #14301f;
+  --t-green: #2f5c3e;
+  --t-bg: #f7f3e8;
+  --t-card: #fffdf7;
+  --t-gold: #d9a441;
+  --t-rust: #9a4417;
+  --t-pale: #f6e7bf;
+  --t-track: #ece6d3;
+  --t-line: #e6dfc8;
+  background: var(--t-bg);
+  color: var(--t-dark);
+  font-family: var(--font-nunito), system-ui, sans-serif;
+  min-height: 100vh;
+  flex: 1 1 auto;
+}
+.tulsi .t-display,
+.tulsi h1,
+.tulsi h2,
+.tulsi h3 {
+  font-family: var(--font-domine), Georgia, serif;
+  font-weight: 500;
+}
+.tulsi table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tulsi th { text-align: left; font-weight: 600; font-size: 11px; padding: 8px 8px; border-bottom: 2px solid var(--t-line); color: #3d4a41; }
+.tulsi td { padding: 8px 8px; border-bottom: 1px solid var(--t-line); }
+.tulsi tfoot td { font-weight: 700; border-bottom: 0; }
+.tulsi input[type="text"], .tulsi input[type="email"], .tulsi input[type="password"], .tulsi input[type="tel"] {
+  width: 100%; border: 1px solid #b9b9ad; border-radius: 10px; background: var(--t-card); padding: 10px 12px; font-size: 14px;
+}
+.tulsi input[readonly] { background: #f1ede0; color: #6b6b60; }

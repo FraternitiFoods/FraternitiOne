@@ -1,0 +1,87 @@
+// Tulsi Earnings: its OWN database (TULSI_DATABASE_URL). Separate from prisma/schema.prisma.
+// Generate: prisma generate --schema tulsi-db/schema.prisma (runs from `postinstall`).
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../node_modules/@tulsi-db/client"
+}
+
+datasource db {
+  provider  = "postgresql"
+  // Pooled string: used by the running app.
+  url       = env("TULSI_DATABASE_URL")
+  // Direct (non-pooled) string: used by `tulsi:migrate`. The script falls back to TULSI_DATABASE_URL if unset.
+  directUrl = env("TULSI_DIRECT_URL")
+}
+
+enum TulsiPayoutStatus {
+  PAID
+  DUE
+}
+
+model TulsiUser {
+  id                  String   @id @default(cuid())
+  email               String   @unique
+  passwordHash        String
+  name                String
+  mobile              String   @default("")
+  alertPayout         Boolean  @default(true)
+  alertSignup         Boolean  @default(true)
+  alertRenewal        Boolean  @default(true)
+  alertRoyaltySummary Boolean  @default(true)
+  alertStoreClosed    Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  sessions TulsiSession[]
+}
+
+model TulsiSession {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+  user      TulsiUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model TulsiLoginAttempt {
+  id        String   @id @default(cuid())
+  email     String
+  createdAt DateTime @default(now())
+
+  @@index([email, createdAt])
+}
+
+model TulsiStore {
+  id          String  @id @default(cuid())
+  city        String
+  area        String
+  tier        Int
+  openYear    Int
+  held        Boolean
+  signupOrder Int?
+
+  @@unique([city, area])
+  @@index([openYear])
+}
+
+model TulsiPayout {
+  id           String            @id @default(cuid())
+  licenceYear  Int
+  quarter      Int
+  amountRupees Int
+  status       TulsiPayoutStatus
+
+  @@unique([licenceYear, quarter])
+}
+
+model TulsiScenario {
+  id          String  @id @default(cuid())
+  label       String  @unique
+  totalRupees Int
+  sortOrder   Int
+  isStress    Boolean @default(false)
+}

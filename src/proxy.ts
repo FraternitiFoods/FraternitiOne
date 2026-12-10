@@ -19,6 +19,9 @@ const PUBLIC_ROUTE_PREFIXES = ["/reset-password/", "/track/"];
 export default function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // Tulsi Earnings has its own auth (src/lib/tulsi/auth.ts); this gate is for Fraterniti One only.
+  if (pathname === "/tulsi" || pathname.startsWith("/tulsi/")) return NextResponse.next();
+
   const hasSessionCookie = Boolean(request.cookies.get(SESSION_COOKIE)?.value);
   const isPublicRoute =
     PUBLIC_ROUTES.has(pathname) ||

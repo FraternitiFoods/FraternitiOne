@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { usePathname } from "next/navigation";
 
 /** Ping again on tab refocus only if the last ping is older than this (the Neon Free compute sleeps after 5 idle min). */
 const STALE_AFTER_MS = 4 * 60 * 1000;
@@ -18,7 +19,10 @@ function pingDb() {
  * protects the free Neon compute-hours.
  */
 export function DbWarmer() {
+  const pathname = usePathname();
+  const isTulsi = pathname === "/tulsi" || pathname.startsWith("/tulsi/"); // Tulsi uses its own DB; never wake the main one
   useEffect(() => {
+    if (isTulsi) return;
     // (the 10 s guard also stops React Strict Mode's dev-only double effect from pinging twice)
     if (Date.now() - lastPingAt > 10_000) pingDb();
     const onVisible = () => {
@@ -26,7 +30,7 @@ export function DbWarmer() {
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, []);
+  }, [isTulsi]);
 
   return null;
 }

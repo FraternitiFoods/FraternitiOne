@@ -9,13 +9,16 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "postinstall": "prisma generate",
+    "postinstall": "prisma generate && prisma generate --schema tulsi-db/schema.prisma",
     "db:migrate:prod": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
     "seed:dev": "tsx prisma/seed.ts",
     "seed:prod": "tsx prisma/seed-prod.ts",
     "seed:tracker": "tsx prisma/seed-tracker.ts",
-    "create-admin": "tsx scripts/create-admin.ts"
+    "create-admin": "tsx scripts/create-admin.ts",
+    "tulsi:check": "tsx tulsi-db/check.ts",
+    "tulsi:migrate": "tsx tulsi-db/migrate.ts",
+    "tulsi:seed": "tsx tulsi-db/seed.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

@@ -1,0 +1,716 @@
+[
+ {
+  "city": "Mumbai",
+  "area": "Borivali West",
+  "tier": 1,
+  "openYear": 5,
+  "held": false,
+  "signupOrder": 9
+ },
+ {
+  "city": "Mumbai",
+  "area": "Kandivali East",
+  "tier": 1,
+  "openYear": 5,
+  "held": false,
+  "signupOrder": 12
+ },
+ {
+  "city": "Mumbai",
+  "area": "Malad",
+  "tier": 1,
+  "openYear": 7,
+  "held": false
+ },
+ {
+  "city": "Mumbai",
+  "area": "Goregaon",
+  "tier": 1,
+  "openYear": 7,
+  "held": false
+ },
+ {
+  "city": "Mumbai",
+  "area": "Andheri West",
+  "tier": 1,
+  "openYear": 7,
+  "held": false
+ },
+ {
+  "city": "Mumbai",
+  "area": "Andheri East",
+  "tier": 1,
+  "openYear": 7,
+  "held": false
+ },
+ {
+  "city": "Mumbai",
+  "area": "Powai",
+  "tier": 1,
+  "openYear": 8,
+  "held": false
+ },
+ {
+  "city": "Mumbai",
+  "area": "Ghatkopar",
+  "tier": 1,
+  "openYear": 7,
+  "held": false
+ },
+ {
+  "city": "Mumbai",
+  "area": "Mulund",
+  "tier": 1,
+  "openYear": 8,
+  "held": false
+ },
+ {
+  "city": "Mumbai",
+  "area": "Bhandup",
+  "tier": 1,
+  "openYear": 6,
+  "held": false
+ },
+ {
+  "city": "Mumbai",
+  "area": "Chembur",
+  "tier": 1,
+  "openYear": 7,
+  "held": false
+ },
+ {
+  "city": "Mumbai",
+  "area": "Dadar",
+  "tier": 1,
+  "openYear": 7,
+  "held": false
+ },
+ {
+  "city": "Mumbai",
+  "area": "Matunga",
+  "tier": 1,
+  "openYear": 8,
+  "held": false
+ },
+ {
+  "city": "Mumbai",
+  "area": "Lower Parel",
+  "tier": 1,
+  "openYear": 7,
+  "held": false
+ },
+ {
+  "city": "Mumbai",
+  "area": "Bandra",
+  "tier": 1,
+  "openYear": 6,
+  "held": false
+ },
+ {
+  "city": "Mumbai",
+  "area": "Santacruz",
+  "tier": 1,
+  "openYear": 6,
+  "held": false
+ },
+ {
+  "city": "Mumbai",
+  "area": "Juhu",
+  "tier": 1,
+  "openYear": 7,
+  "held": false
+ },
+ {
+  "city": "Mumbai",
+  "area": "Walkeshwar",
+  "tier": 1,
+  "openYear": 7,
+  "held": false
+ },
+ {
+  "city": "Navi Mumbai",
+  "area": "Vashi",
+  "tier": 1,
+  "openYear": 4,
+  "held": false
+ },
+ {
+  "city": "Navi Mumbai",
+  "area": "Nerul-Seawoods",
+  "tier": 1,
+  "openYear": 4,
+  "held": false
+ },
+ {
+  "city": "Navi Mumbai",
+  "area": "Kharghar",
+  "tier": 1,
+  "openYear": 4,
+  "held": false
+ },
+ {
+  "city": "Navi Mumbai",
+  "area": "Belapur",
+  "tier": 1,
+  "openYear": 4,
+  "held": false
+ },
+ {
+  "city": "Navi Mumbai",
+  "area": "Airoli Sector 8",
+  "tier": 1,
+  "openYear": 5,
+  "held": false,
+  "signupOrder": 1
+ },
+ {
+  "city": "Thane",
+  "area": "Hiranandani Estate",
+  "tier": 1,
+  "openYear": 2,
+  "held": false
+ },
+ {
+  "city": "Thane",
+  "area": "Vasant Vihar",
+  "tier": 1,
+  "openYear": 3,
+  "held": false
+ },
+ {
+  "city": "Thane",
+  "area": "Panch Pakhadi",
+  "tier": 1,
+  "openYear": 3,
+  "held": false
+ },
+ {
+  "city": "Thane",
+  "area": "Kolshet Road",
+  "tier": 1,
+  "openYear": 4,
+  "held": false
+ },
+ {
+  "city": "Dombivli",
+  "area": "Phadke Road",
+  "tier": 1,
+  "openYear": 1,
+  "held": false
+ },
+ {
+  "city": "Dombivli",
+  "area": "Station Road",
+  "tier": 1,
+  "openYear": 1,
+  "held": false
+ },
+ {
+  "city": "Dombivli",
+  "area": "Palava",
+  "tier": 1,
+  "openYear": 2,
+  "held": false
+ },
+ {
+  "city": "Kalyan",
+  "area": "Khadakpada",
+  "tier": 1,
+  "openYear": 1,
+  "held": false
+ },
+ {
+  "city": "Kalyan",
+  "area": "Tisgaon",
+  "tier": 1,
+  "openYear": 3,
+  "held": false
+ },
+ {
+  "city": "Panvel",
+  "area": "New Panvel East",
+  "tier": 1,
+  "openYear": 5,
+  "held": false,
+  "signupOrder": 4
+ },
+ {
+  "city": "Panvel",
+  "area": "Kamothe",
+  "tier": 1,
+  "openYear": 5,
+  "held": false,
+  "signupOrder": 6
+ },
+ {
+  "city": "Mira-Bhayandar",
+  "area": "Beverly Park",
+  "tier": 1,
+  "openYear": 7,
+  "held": false
+ },
+ {
+  "city": "Mira-Bhayandar",
+  "area": "150 Feet Road",
+  "tier": 1,
+  "openYear": 6,
+  "held": false
+ },
+ {
+  "city": "Pune",
+  "area": "Baner",
+  "tier": 1,
+  "openYear": 1,
+  "held": true
+ },
+ {
+  "city": "Pune",
+  "area": "Balewadi",
+  "tier": 1,
+  "openYear": 2,
+  "held": true
+ },
+ {
+  "city": "Pune",
+  "area": "Aundh",
+  "tier": 1,
+  "openYear": 2,
+  "held": true
+ },
+ {
+  "city": "Pune",
+  "area": "Kothrud",
+  "tier": 1,
+  "openYear": 3,
+  "held": true
+ },
+ {
+  "city": "Pune",
+  "area": "Karve Nagar",
+  "tier": 1,
+  "openYear": 3,
+  "held": true
+ },
+ {
+  "city": "Pune",
+  "area": "Deccan-FC Road",
+  "tier": 1,
+  "openYear": 4,
+  "held": true
+ },
+ {
+  "city": "Pune",
+  "area": "Shivajinagar",
+  "tier": 1,
+  "openYear": 4,
+  "held": true
+ },
+ {
+  "city": "Pune",
+  "area": "Koregaon Park",
+  "tier": 1,
+  "openYear": 4,
+  "held": true
+ },
+ {
+  "city": "Pune",
+  "area": "Kalyani Nagar",
+  "tier": 1,
+  "openYear": 5,
+  "held": true,
+  "signupOrder": 5
+ },
+ {
+  "city": "Pune",
+  "area": "Viman Nagar",
+  "tier": 1,
+  "openYear": 5,
+  "held": true,
+  "signupOrder": 8
+ },
+ {
+  "city": "Pune",
+  "area": "Kharadi",
+  "tier": 1,
+  "openYear": 5,
+  "held": true,
+  "signupOrder": 14
+ },
+ {
+  "city": "Pune",
+  "area": "Hadapsar",
+  "tier": 1,
+  "openYear": 8,
+  "held": true
+ },
+ {
+  "city": "Pune",
+  "area": "NIBM Road",
+  "tier": 1,
+  "openYear": 8,
+  "held": true
+ },
+ {
+  "city": "Pune",
+  "area": "Bibwewadi",
+  "tier": 1,
+  "openYear": 7,
+  "held": true
+ },
+ {
+  "city": "Pune",
+  "area": "Sinhagad Road",
+  "tier": 1,
+  "openYear": 8,
+  "held": true
+ },
+ {
+  "city": "Pune",
+  "area": "Bavdhan",
+  "tier": 1,
+  "openYear": 6,
+  "held": true
+ },
+ {
+  "city": "Pimpri-Chinchwad",
+  "area": "Wakad",
+  "tier": 1,
+  "openYear": 6,
+  "held": true
+ },
+ {
+  "city": "Pimpri-Chinchwad",
+  "area": "Pimple Saudagar",
+  "tier": 1,
+  "openYear": 7,
+  "held": true
+ },
+ {
+  "city": "Pimpri-Chinchwad",
+  "area": "Nigdi",
+  "tier": 1,
+  "openYear": 7,
+  "held": true
+ },
+ {
+  "city": "Pimpri-Chinchwad",
+  "area": "Chinchwad",
+  "tier": 1,
+  "openYear": 6,
+  "held": true
+ },
+ {
+  "city": "Pimpri-Chinchwad",
+  "area": "Ravet",
+  "tier": 1,
+  "openYear": 7,
+  "held": true
+ },
+ {
+  "city": "Hinjawadi",
+  "area": "Phase 1, Shivaji Chowk",
+  "tier": 1,
+  "openYear": 8,
+  "held": true
+ },
+ {
+  "city": "Nagpur",
+  "area": "Dharampeth",
+  "tier": 2,
+  "openYear": 1,
+  "held": false
+ },
+ {
+  "city": "Nagpur",
+  "area": "Wardha Road",
+  "tier": 2,
+  "openYear": 2,
+  "held": false
+ },
+ {
+  "city": "Nagpur",
+  "area": "Civil Lines",
+  "tier": 2,
+  "openYear": 3,
+  "held": false
+ },
+ {
+  "city": "Nagpur",
+  "area": "Sadar",
+  "tier": 2,
+  "openYear": 4,
+  "held": false
+ },
+ {
+  "city": "Nagpur",
+  "area": "Manish Nagar",
+  "tier": 2,
+  "openYear": 5,
+  "held": false,
+  "signupOrder": 3
+ },
+ {
+  "city": "Nagpur",
+  "area": "Nandanvan",
+  "tier": 2,
+  "openYear": 5,
+  "held": false,
+  "signupOrder": 13
+ },
+ {
+  "city": "Nagpur",
+  "area": "Wardhaman Nagar",
+  "tier": 2,
+  "openYear": 6,
+  "held": false
+ },
+ {
+  "city": "Nagpur",
+  "area": "Pratap Nagar",
+  "tier": 2,
+  "openYear": 8,
+  "held": false
+ },
+ {
+  "city": "Nashik",
+  "area": "College Road",
+  "tier": 2,
+  "openYear": 2,
+  "held": false
+ },
+ {
+  "city": "Nashik",
+  "area": "Gangapur Road",
+  "tier": 2,
+  "openYear": 2,
+  "held": false
+ },
+ {
+  "city": "Nashik",
+  "area": "Indira Nagar",
+  "tier": 2,
+  "openYear": 4,
+  "held": false
+ },
+ {
+  "city": "Nashik",
+  "area": "Panchavati",
+  "tier": 2,
+  "openYear": 5,
+  "held": false,
+  "signupOrder": 2
+ },
+ {
+  "city": "Nashik",
+  "area": "Nashik Road",
+  "tier": 2,
+  "openYear": 5,
+  "held": false,
+  "signupOrder": 11
+ },
+ {
+  "city": "Nashik",
+  "area": "Govind Nagar",
+  "tier": 2,
+  "openYear": 6,
+  "held": false
+ },
+ {
+  "city": "Sambhajinagar",
+  "area": "CIDCO N-1",
+  "tier": 2,
+  "openYear": 2,
+  "held": false
+ },
+ {
+  "city": "Sambhajinagar",
+  "area": "Garkheda",
+  "tier": 2,
+  "openYear": 3,
+  "held": false
+ },
+ {
+  "city": "Sambhajinagar",
+  "area": "Osmanpura",
+  "tier": 2,
+  "openYear": 4,
+  "held": false
+ },
+ {
+  "city": "Sambhajinagar",
+  "area": "Jalna Road",
+  "tier": 2,
+  "openYear": 5,
+  "held": false,
+  "signupOrder": 7
+ },
+ {
+  "city": "Kolhapur",
+  "area": "Tarabai Park",
+  "tier": 2,
+  "openYear": 3,
+  "held": false
+ },
+ {
+  "city": "Kolhapur",
+  "area": "Rajarampuri",
+  "tier": 2,
+  "openYear": 3,
+  "held": false
+ },
+ {
+  "city": "Kolhapur",
+  "area": "Shahupuri",
+  "tier": 2,
+  "openYear": 3,
+  "held": false
+ },
+ {
+  "city": "Sangli-Miraj",
+  "area": "Vishrambag",
+  "tier": 2,
+  "openYear": 5,
+  "held": false,
+  "signupOrder": 10
+ },
+ {
+  "city": "Sangli-Miraj",
+  "area": "Station Road",
+  "tier": 2,
+  "openYear": 8,
+  "held": false
+ },
+ {
+  "city": "Nanded",
+  "area": "Vazirabad",
+  "tier": 2,
+  "openYear": 6,
+  "held": false
+ },
+ {
+  "city": "Nanded",
+  "area": "Taroda Naka",
+  "tier": 2,
+  "openYear": 6,
+  "held": false
+ },
+ {
+  "city": "Solapur",
+  "area": "Hotgi Road",
+  "tier": 2,
+  "openYear": 8,
+  "held": false
+ },
+ {
+  "city": "Solapur",
+  "area": "Saat Rasta",
+  "tier": 2,
+  "openYear": 8,
+  "held": false
+ },
+ {
+  "city": "Amravati",
+  "area": "Camp Road",
+  "tier": 2,
+  "openYear": 6,
+  "held": false
+ },
+ {
+  "city": "Amravati",
+  "area": "Rajapeth",
+  "tier": 2,
+  "openYear": 6,
+  "held": false
+ },
+ {
+  "city": "Vasai-Virar",
+  "area": "Ambadi Road",
+  "tier": 2,
+  "openYear": 6,
+  "held": false
+ },
+ {
+  "city": "Vasai-Virar",
+  "area": "Bolinj",
+  "tier": 2,
+  "openYear": 8,
+  "held": true
+ },
+ {
+  "city": "Shirdi",
+  "area": "Sai temple precinct",
+  "tier": 3,
+  "openYear": 8,
+  "held": false
+ },
+ {
+  "city": "Shirdi",
+  "area": "Nagar-Manmad Road coach corridor",
+  "tier": 3,
+  "openYear": 8,
+  "held": false
+ },
+ {
+  "city": "Latur",
+  "area": "Ausa Road",
+  "tier": 3,
+  "openYear": 8,
+  "held": false
+ },
+ {
+  "city": "Latur",
+  "area": "Barshi Road",
+  "tier": 3,
+  "openYear": 8,
+  "held": false
+ },
+ {
+  "city": "Jalgaon",
+  "area": "Mahabal",
+  "tier": 3,
+  "openYear": 8,
+  "held": false
+ },
+ {
+  "city": "Jalgaon",
+  "area": "Ring Road",
+  "tier": 3,
+  "openYear": 7,
+  "held": false
+ },
+ {
+  "city": "Akola",
+  "area": "Civil Lines",
+  "tier": 3,
+  "openYear": 8,
+  "held": false
+ },
+ {
+  "city": "Akola",
+  "area": "Jatharpeth",
+  "tier": 3,
+  "openYear": 7,
+  "held": false
+ },
+ {
+  "city": "Ratnagiri",
+  "area": "Maruti Mandir",
+  "tier": 3,
+  "openYear": 4,
+  "held": false
+ },
+ {
+  "city": "Kudal",
+  "area": "Kudal Bazaar",
+  "tier": 3,
+  "openYear": 8,
+  "held": false
+ },
+ {
+  "city": "Satara",
+  "area": "Powai Naka",
+  "tier": 3,
+  "openYear": 6,
+  "held": false
+ }
+]

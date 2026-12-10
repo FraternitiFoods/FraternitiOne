@@ -3,6 +3,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Don't advertise the framework in responses.
   poweredByHeader: false,
+  // Tulsi Earnings's separately generated Prisma client (node_modules/@tulsi-db/client): load it from node_modules, do not bundle it.
+  serverExternalPackages: ["@tulsi-db/client"],
   // Dev-only: lets `pnpm dev` be reached through an ngrok tunnel (demos).
   // Ignored by `next build`/`next start`.
   allowedDevOrigins: ["*.ngrok-free.dev", "*.ngrok-free.app", "*.ngrok.app", "*.ngrok.dev"],
