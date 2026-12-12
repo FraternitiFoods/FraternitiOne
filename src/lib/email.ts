@@ -83,6 +83,7 @@ export async function sendPasswordSetupEmail(params: {
 export async function sendEmail(params: {
   to: string[];
   cc?: string[];
+  bcc?: string[];
   subject: string;
   text: string;
   html: string;
@@ -96,6 +97,7 @@ export async function sendEmail(params: {
     replyTo: params.replyTo,
     to: params.to,
     cc: params.cc && params.cc.length ? params.cc : undefined,
+    bcc: params.bcc && params.bcc.length ? params.bcc : undefined,
     subject: params.subject,
     text: params.text,
     html: params.html,

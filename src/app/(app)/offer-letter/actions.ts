@@ -101,6 +101,8 @@ export async function sendOfferLetterEmail(input: { id: string; to: string; extr
       replyTo,
       to: recipients.to,
       cc: recipients.cc,
+      // A copy for the sender's own inbox (Resend mails never appear in their Sent folder).
+      bcc: [replyTo].filter((e) => !recipients.to.includes(e) && !recipients.cc.includes(e)),
       subject: mail.subject,
       text: mail.text,
       html: mail.html,
