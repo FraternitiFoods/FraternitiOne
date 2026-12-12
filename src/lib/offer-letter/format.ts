@@ -94,7 +94,7 @@ export function splitOrdinals(text: string): TextPart[] {
 }
 
 /** The only choices for "Reporting to", in the order they appear in the letter. */
-export const REPORTING_OPTIONS = ["RESTAURANT GENERAL MANAGER", "RESTAURANT MANAGER", "CORPORATE CHEF"] as const;
+export const REPORTING_OPTIONS = ["RESTAURANT GENERAL MANAGER", "RESTAURANT MANAGER", "CORPORATE CHEF", "CULINARY DIRECTOR"] as const;
 
 /** Keeps only known designations, in option order, no duplicates. */
 export function cleanReportingTo(list: readonly string[]): string[] {
