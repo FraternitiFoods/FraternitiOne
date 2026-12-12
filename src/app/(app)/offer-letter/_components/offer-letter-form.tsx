@@ -4,6 +4,8 @@ import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
+import { MultiCombobox } from "@/components/ui/multi-combobox";
+import { REPORTING_OPTIONS } from "@/lib/offer-letter/format";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { buildOfferLetterPdfBase64, downloadOfferLetterPdf } from "@/lib/offer-letter/pdf-download";
@@ -210,6 +212,18 @@ export function OfferLetterForm({
               onChange={(e) => set("positionName", e.target.value)}
             />
           )}
+        </Field>
+
+        <Field label="Reporting to" error={err("reportingTo")} hint="You can choose more than one.">
+          <MultiCombobox
+            name="reportingTo"
+            items={[...REPORTING_OPTIONS]}
+            defaultValue={form.reportingTo}
+            placeholder="Select who the candidate reports to"
+            visibleLimit={REPORTING_OPTIONS.length}
+            className="min-h-11"
+            onValueChange={(v) => set("reportingTo", v)}
+          />
         </Field>
 
         <Field label="Outlet city" error={err("city")}>

@@ -1,4 +1,4 @@
-import { formatLetterDate, type PositionType } from "./format";
+import { cleanReportingTo, formatLetterDate, type PositionType } from "./format";
 import type { OfferLetterData } from "./types";
 
 /** What the form holds while HR types. Everything is a string/boolean so half-typed values are fine. */
@@ -15,9 +15,10 @@ export type OfferLetterFormState = {
   salary: string;
   company: string;
   footerAddress: string;
+  reportingTo: string[];
 };
 
-export type FormField = "letterDate" | "fullName" | "positionName" | "city" | "reportingDate" | "acceptBy" | "salary" | "company" | "footerAddress";
+export type FormField = "reportingTo" | "letterDate" | "fullName" | "positionName" | "city" | "reportingDate" | "acceptBy" | "salary" | "company" | "footerAddress";
 
 /** Hard limits so a pasted paragraph cannot push the letter onto a second page. */
 export const FIELD_LIMITS = { fullName: 60, positionName: 40, city: 40, company: 70, footerAddress: 150 } as const;
@@ -41,6 +42,7 @@ export function emptyForm(today: string = todayInIndia()): OfferLetterFormState 
     salary: "",
     company: "",
     footerAddress: "",
+    reportingTo: [],
   };
 }
 
@@ -58,6 +60,7 @@ export function formFromLetter(d: OfferLetterData): OfferLetterFormState {
     salary: String(d.salary),
     company: d.company,
     footerAddress: d.footerAddress,
+    reportingTo: d.reportingTo,
   };
 }
 
@@ -91,6 +94,7 @@ export function validateForm(form: OfferLetterFormState): Partial<Record<FormFie
     if (!cleanText(form.positionName)) errors.positionName = "Please type the position name.";
     else if (cleanText(form.positionName).length > FIELD_LIMITS.positionName) errors.positionName = `Position is too long (maximum ${FIELD_LIMITS.positionName} letters).`;
   }
+  if (cleanReportingTo(form.reportingTo).length === 0) errors.reportingTo = "Please choose who the candidate reports to.";
   if (!cleanText(form.city)) errors.city = "Please type the outlet city.";
   else if (cleanText(form.city).length > FIELD_LIMITS.city) errors.city = `City is too long (maximum ${FIELD_LIMITS.city} letters).`;
   if (!formatLetterDate(form.reportingDate)) errors.reportingDate = "Please pick the reporting date.";
@@ -119,6 +123,7 @@ export function toLetterData(form: OfferLetterFormState): OfferLetterData {
     salary: Number.isInteger(salary) ? salary : 0,
     company: cleanText(form.company).toUpperCase(),
     footerAddress: cleanText(form.footerAddress),
+    reportingTo: cleanReportingTo(form.reportingTo),
   };
 }
 

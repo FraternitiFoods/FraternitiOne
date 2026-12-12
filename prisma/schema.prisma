@@ -1654,6 +1654,8 @@ model OfferLetter {
   /// Stored in UPPERCASE.
   company         String
   footerAddress   String
+  /// Who the candidate reports to (ALL CAPS designations). Empty on letters made before this field existed.
+  reportingTo     String[]          @default([])
   createdByUserId String?
   createdByName   String
   /// Last time the letter was emailed to the candidate (null = never sent).

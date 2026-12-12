@@ -19,6 +19,7 @@ export function rowToLetterData(row: OfferLetter): OfferLetterData {
     salary: row.salary,
     company: row.company,
     footerAddress: row.footerAddress,
+    reportingTo: row.reportingTo,
   };
 }
 

@@ -14,6 +14,8 @@ export type OfferLetterData = {
   /** Stored in UPPERCASE. */
   company: string;
   footerAddress: string;
+  /** Designations the candidate reports to; empty only on old letters. */
+  reportingTo: string[];
 };
 
 /** The sample from the original letter (plan section 10), with the plan's wording fixes applied. */
@@ -28,4 +30,5 @@ export const SAMPLE_OFFER_LETTER: OfferLetterData = {
   salary: 23000,
   company: "SHIVAM SHYAAM FOODS LLP",
   footerAddress: "Tulsi 1st Floor, 608, 12th Main Rd, 7th Cross, HAL 2nd Stage, Indiranagar, Bengaluru, Karnataka",
+  reportingTo: ["RESTAURANT MANAGER", "CORPORATE CHEF"],
 };

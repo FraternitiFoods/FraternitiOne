@@ -92,3 +92,29 @@ export function splitOrdinals(text: string): TextPart[] {
   if (last < text.length) parts.push({ text: text.slice(last), superscript: false });
   return parts;
 }
+
+/** The only choices for "Reporting to", in the order they appear in the letter. */
+export const REPORTING_OPTIONS = ["RESTAURANT GENERAL MANAGER", "RESTAURANT MANAGER", "CORPORATE CHEF"] as const;
+
+/** Keeps only known designations, in option order, no duplicates. */
+export function cleanReportingTo(list: readonly string[]): string[] {
+  return REPORTING_OPTIONS.filter((o) => list.includes(o));
+}
+
+const REPORTING_TAIL = "guiding and supporting you and your team in each step and when required.";
+
+/**
+ * The "Reporting Line" paragraph. An empty list only happens for letters saved before the field existed:
+ * those keep the old Chef/Other wording so re-downloading them does not change them.
+ */
+export function reportingLineText(reportingTo: readonly string[], positionType: PositionType): string {
+  const list = cleanReportingTo(reportingTo);
+  if (list.length === 0) {
+    return positionType === "CHEF"
+      ? `You will be directly reporting to the Corporate Chef and Culinary Director, who will both be ${REPORTING_TAIL}`
+      : `You will be directly reporting to the Restaurant Manager and dotted line with the Corporate Chef who will be ${REPORTING_TAIL}`;
+  }
+  const names = list.length === 1 ? list[0] : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+  const who = list.length === 1 ? "who will be" : list.length === 2 ? "who will both be" : "who will all be";
+  return `You will be directly reporting to ${names}, ${who} ${REPORTING_TAIL}`;
+}

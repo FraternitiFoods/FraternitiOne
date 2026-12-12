@@ -7,6 +7,7 @@ import { sendEmail } from "@/lib/email";
 import { MAX_PDF_BYTES, buildOfferEmail, pickFrom, resolveRecipients } from "@/lib/offer-letter/email";
 import { rowToLetterData } from "@/lib/offer-letter/data";
 import { requireOfferLetterActor } from "@/lib/offer-letter/access";
+import { REPORTING_OPTIONS } from "@/lib/offer-letter/format";
 import { isoToDate } from "@/lib/offer-letter/dates";
 import { cleanText, parseSalary, pdfFileName, toLetterData, validateForm, type OfferLetterFormState } from "@/lib/offer-letter/form";
 
@@ -22,6 +23,7 @@ const inputSchema = z.object({
   salary: z.string().max(30),
   company: z.string().max(500),
   footerAddress: z.string().max(1000),
+  reportingTo: z.array(z.enum(REPORTING_OPTIONS)).max(REPORTING_OPTIONS.length),
 });
 
 export type SaveResult = { ok: true; id: string } | { ok: false; message: string };
@@ -51,6 +53,7 @@ export async function saveOfferLetter(id: string | null, input: OfferLetterFormS
     salary: parseSalary(form.salary),
     company: cleanText(form.company).toUpperCase(),
     footerAddress: letter.footerAddress,
+    reportingTo: letter.reportingTo,
   };
 
   try {

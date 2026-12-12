@@ -12,7 +12,18 @@ const VALID: OfferLetterFormState = {
   salary: "23,000",
   company: "shivam shyaam foods llp",
   footerAddress: "Tulsi 1st Floor, Indiranagar",
+  reportingTo: ["RESTAURANT MANAGER"],
 };
+
+describe("reportingTo", () => {
+  it("is required and not prefilled by Chef/Other", () => {
+    expect(emptyForm("2026-12-10").reportingTo).toEqual([]);
+    expect(validateForm({ ...VALID, reportingTo: [] }).reportingTo).toBeDefined();
+  });
+  it("keeps only known designations, in option order", () => {
+    expect(toLetterData({ ...VALID, reportingTo: ["CORPORATE CHEF", "bogus", "RESTAURANT GENERAL MANAGER"] }).reportingTo).toEqual(["RESTAURANT GENERAL MANAGER", "CORPORATE CHEF"]);
+  });
+});
 
 describe("validateForm", () => {
   it("accepts a complete form", () => {
@@ -20,7 +31,7 @@ describe("validateForm", () => {
   });
   it("flags every empty required field in plain words", () => {
     const errors = validateForm({ ...emptyForm("2026-12-10"), positionType: "OTHER" });
-    expect(Object.keys(errors).sort()).toEqual(["acceptBy", "city", "company", "footerAddress", "fullName", "positionName", "reportingDate", "salary"]);
+    expect(Object.keys(errors).sort()).toEqual(["acceptBy", "city", "company", "footerAddress", "fullName", "positionName", "reportingDate", "reportingTo", "salary"]);
   });
   it("does not ask for a position name when Chef", () => {
     expect(validateForm({ ...VALID, positionType: "CHEF", positionName: "" }).positionName).toBeUndefined();

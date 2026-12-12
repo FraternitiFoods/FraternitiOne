@@ -24,6 +24,7 @@ function MultiCombobox({
   emptyText = "No results found.",
   visibleLimit = DEFAULT_VISIBLE_LIMIT,
   className,
+  onValueChange,
 }: {
   id?: string
   name: string
@@ -33,6 +34,7 @@ function MultiCombobox({
   emptyText?: string
   visibleLimit?: number
   className?: string
+  onValueChange?: (values: string[]) => void
 }) {
   const generatedId = React.useId()
   const inputId = id ?? generatedId
@@ -53,6 +55,7 @@ function MultiCombobox({
       items={items}
       multiple
       defaultValue={defaultValue}
+      onValueChange={onValueChange ? (v) => onValueChange(v as string[]) : undefined}
       filteredItems={visibleItems}
       onInputValueChange={(value) => {
         setQuery(value)

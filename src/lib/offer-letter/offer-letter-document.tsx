@@ -4,6 +4,7 @@ import {
   formatIndianNumber,
   formatLetterDate,
   positionLabel,
+  reportingLineText,
   rupeesInWords,
   splitOrdinals,
 } from "./format";
@@ -91,10 +92,7 @@ export function OfferLetterDocument({ data, assets }: { data: OfferLetterData; a
   const position = positionLabel(data.positionType, data.positionName);
   const salary = formatIndianNumber(data.salary);
   const salaryWords = rupeesInWords(data.salary);
-  const reportingLine =
-    data.positionType === "CHEF"
-      ? "You will be directly reporting to the Corporate Chef and Culinary Director, who will both be guiding and supporting you and your team in each step and when required."
-      : "You will be directly reporting to the Restaurant Manager and dotted line with the Corporate Chef who will be guiding and supporting you and your team in each step and when required.";
+  const reportingLine = reportingLineText(data.reportingTo, data.positionType);
 
   return (
     <Document title={`Offer Letter - ${data.fullName}`} author={data.company}>
