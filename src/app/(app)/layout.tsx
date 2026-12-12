@@ -1,6 +1,7 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { needsOnboardingPortal, ONBOARDING_WELCOME_PATH } from "@/lib/role-access";
+import { isOfferLetterOnlyRole, needsOnboardingPortal, OFFER_LETTER_PATH, ONBOARDING_WELCOME_PATH } from "@/lib/role-access";
 import { logout } from "@/app/(auth)/login/actions";
 import { AppSidebar } from "@/components/app-sidebar";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,13 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   // extra round trip per navigation).
   if (needsOnboardingPortal(user.role, user.onboardingStatus)) {
     redirect(ONBOARDING_WELCOME_PATH);
+  }
+
+  // HR works in Offer Letter only: any other staff page sends them back there. x-pathname is set by proxy.ts on every
+  // page request. (Other modules also 403 HR on their own checks; this covers Dashboard, Users and the rest.)
+  if (isOfferLetterOnlyRole(user.role)) {
+    const pathname = (await headers()).get("x-pathname") ?? "";
+    if (pathname && pathname !== OFFER_LETTER_PATH && !pathname.startsWith(`${OFFER_LETTER_PATH}/`)) redirect(OFFER_LETTER_PATH);
   }
 
   return (

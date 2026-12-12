@@ -91,8 +91,8 @@ describe("permissions — plan.md section 12 role matrix", () => {
     expectOnly(canEditOpsBoq, ["ADMIN", "OPERATIONS"]);
   });
 
-  it("Site Tracker: every internal role views, only Admin/Operations/Project Manager/Interiors edit, FRANCHISEE nothing", () => {
-    expectOnly(canViewSiteTracker, ALL_ROLES.filter((r) => r !== "FRANCHISEE"));
+  it("Site Tracker: every internal role except HR views, only Admin/Operations/Project Manager/Interiors edit, FRANCHISEE nothing", () => {
+    expectOnly(canViewSiteTracker, ALL_ROLES.filter((r) => r !== "FRANCHISEE" && r !== "HR"));
     expectOnly(canEditSiteTracker, ["ADMIN", "OPERATIONS", "PROJECT_MANAGER", "INTERIORS"]);
   });
 

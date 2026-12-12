@@ -16,7 +16,8 @@ export type AppModule =
   | "site-boq"
   | "operations-boq"
   | "store-onboarding"
-  | "site-expense";
+  | "site-expense"
+  | "offer-letter";
 
 /** The one external role. Dashboard shows them only their own assigned site; no other module. */
 export const EXTERNAL_ROLES: readonly Role[] = ["FRANCHISEE"];
@@ -89,6 +90,14 @@ export const SITE_EXPENSE_ACCOUNTS_ROLES: readonly Role[] = ["ADMIN"];
 /** Settings, categories, approver slots, edit/delete any expense. */
 export const SITE_EXPENSE_ADMIN_ROLES: readonly Role[] = ["ADMIN"];
 
+/** Offer Letter Generator (docs/offer-letter/offer-letter-plan.md): Admin and HR only. Never franchisees. */
+export const OFFER_LETTER_ROLES: readonly Role[] = ["ADMIN", "HR"];
+
+/** HR works in Offer Letter only: no Dashboard, Site Tracker or any other module, and they land on /offer-letter. */
+export function isOfferLetterOnlyRole(role: Role): boolean {
+  return role === "HR";
+}
+
 export function isExternalRole(role: Role): boolean {
   return EXTERNAL_ROLES.includes(role);
 }
@@ -96,9 +105,9 @@ export function isExternalRole(role: Role): boolean {
 export function canSeeModule(role: Role, module: AppModule): boolean {
   switch (module) {
     case "dashboard":
-      return true;
+      return !isOfferLetterOnlyRole(role);
     case "site-tracker":
-      return !isExternalRole(role);
+      return !isExternalRole(role) && !isOfferLetterOnlyRole(role);
     case "site-boq":
     case "operations-boq":
       return BOQ_VIEW_ROLES.includes(role);
@@ -106,6 +115,8 @@ export function canSeeModule(role: Role, module: AppModule): boolean {
       return ONBOARDING_VIEW_ROLES.includes(role);
     case "site-expense":
       return SITE_EXPENSE_VIEW_ROLES.includes(role);
+    case "offer-letter":
+      return OFFER_LETTER_ROLES.includes(role);
   }
 }
 
@@ -124,9 +135,11 @@ export function needsOnboardingPortal(role: Role, onboardingStatus: OnboardingSt
  * can't see Site BOQ would 403 there. A franchisee mid-onboarding lands on the
  * onboarding portal's Welcome page.
  */
+export const OFFER_LETTER_PATH = "/offer-letter";
 export const ONBOARDING_WELCOME_PATH = "/onboarding/welcome";
 
 export function landingPathForRole(role: Role, onboardingStatus?: OnboardingStatus | null): string {
   if (needsOnboardingPortal(role, onboardingStatus)) return ONBOARDING_WELCOME_PATH;
+  if (isOfferLetterOnlyRole(role)) return OFFER_LETTER_PATH;
   return canSeeModule(role, "site-boq") ? "/site-boq" : "/dashboard";
 }

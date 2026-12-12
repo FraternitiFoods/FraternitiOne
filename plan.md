@@ -1134,3 +1134,28 @@ Against the *real* prod DB: connected fine (confirming the quota error really wa
 - **Shared edits:** `package.json` (postinstall also generates the Tulsi client; `tulsi:*` scripts), `src/proxy.ts` (skip `/tulsi`), `src/components/db-warmer.tsx` (no main-DB ping on `/tulsi`), `next.config.ts` (`serverExternalPackages`), `.env.example`.
 - **Verified:** `typecheck`, `lint` (0 errors, 285 warnings = baseline), `test` (550 pass), `tulsi:check` (46 assertions), `next build` OK with and without the Tulsi env. Local `next start` + one headless login pass on the separate Tulsi DB: wrong/unknown login rejected, demo login works, all screens return the design numbers, no horizontal overflow at 390px. Test sessions/attempts deleted afterwards. Existing `/login` and `/` still respond.
 - **Pending / needs a human:** add `TULSI_DATABASE_URL` in Vercel Production before push; after deploy, log in once at `/tulsi` and check `/login` of the main app.
+
+### 2026-12-12 - Offer Letter Generator, phase 1 (template + PDF)
+- **Changed:** new `src/lib/offer-letter/` (`format.ts` + test: dates DD-Mon-YYYY, Indian grouping and words, first name, ordinal superscripts; `types.ts`; `offer-letter-document.tsx` = the single letter component, wording exactly as plan section 5). Added dependency `@react-pdf/renderer`. Assets in `public/offer-letter/` (letterhead, Carlito Bold + OFL licence). `scripts/offer-letter-sample.tsx` writes `docs/offer-letter/sample-rahul.pdf` (`chef` / `long` variants for checks). Nothing wired into the app yet (no route, no sidebar, no DB).
+- **Verified:** 8 unit tests pass. Sample PDF is one A4 page; text baselines match the original within 0.3 pt (date 77.0, Dear 107.5, first paragraph 135.0, Warm Regards 648.6, footer 779.8 / 794.5). Chef and a very long name/company/position/address (1,25,000) variants also stay on one page with no overlap.
+- **NOT verified:** no side-by-side picture comparison (could not render the PDF to an image here); owner to eyeball the sample. `typecheck` clean; `lint` 0 errors (new files: 0 warnings); `test` 554/554 pass. Vercel: PDF assets are read by relative path from `public/`; check file tracing in phase 2.
+- **Needs a human:** open `docs/offer-letter/sample-rahul.pdf` and compare with the original.
+
+### 2026-12-12 - Offer Letter Generator, phase 2 (form + live preview + download)
+- **Changed:** routes `/offer-letter` (placeholder with "New offer letter" button) and `/offer-letter/new` (form + live preview). `src/lib/offer-letter/form.ts` (+ test): validation with plain messages, field limits, accept-by follows reporting date until edited, IST "today", company uppercased, file name. `access.ts` (`requireOfferLetterUser` / `requireOfferLetterActor`). `role-access.ts`: new module `offer-letter` + `OFFER_LETTER_ROLES` = ADMIN, HR (sidebar and HR landing come in phase 4). Preview and download both render `<OfferLetterDocument>` in the browser (`usePDF` / `pdf().toBlob()`), preview redraws 0.4 s after typing stops. Nothing saved yet (no DB).
+- **Verified:** `typecheck` clean, `lint` 0 warnings in the new files, `test` 564/564, `next build` OK (both routes listed).
+- **NOT verified:** no browser pass (owner tests by hand). The preview iframe and the download have never run in a real browser.
+- **Needs a human:** click-through on `/offer-letter/new` as Admin.
+
+### 2026-12-12 - Offer Letter Generator, phase 3 (DB, save, list, edit)
+- **Changed:** model `OfferLetter` + enum `OfferPositionType` (migration `20261212120000_offer_letter`, additive: new table/enum only). Server action `saveOfferLetter` (create or update; role check + same validation re-run on the server). `/offer-letter` list (search by name, pagination 25, Download, Edit), `/offer-letter/[id]/edit`, company/address suggestions from saved letters (last-used address). Download = save first, then build the PDF in the browser (`pdf-download.tsx`); list Download rebuilds from saved fields. A second click in the same form updates the same row.
+- **DB:** migration applied to the PREVIEW DB only (`migrate deploy`). Prod NOT migrated; it must get this additive migration before the code is pushed. Preview DB is ahead of git for unrelated phone-OTP columns; untouched.
+- **Verified:** `typecheck` clean, lint clean on new files, `test` 565/565, `next build` OK; a throwaway Prisma create/read/delete confirmed the date, salary and default round-trip; leftover rows afterwards: 0.
+- **NOT verified:** no browser pass; the save action, list, edit and re-download have never run in a browser.
+- **Needs a human:** click-through (see chat). Prod migration + push need an owner yes.
+
+### 2026-12-12 - Offer Letter Generator, phase 4 (HR role, sidebar, access)
+- **Changed:** sidebar item "Offer Letter" (Admin + HR). HR is now "Offer Letter only": `canSeeModule` hides Dashboard and Site Tracker for HR, `landingPathForRole("HR")` = `/offer-letter`, `canViewSiteTracker` is false for HR (covers the tracker pages and `/api/tracker/*`), and `src/app/(app)/layout.tsx` redirects HR to `/offer-letter` from any other staff page (uses the proxy's `x-pathname`). Offer Letter pages/actions 403 everyone except Admin/HR (franchisee included). No schema change; HR role already existed. Tests updated for HR (role-access, permissions).
+- **Verified:** `typecheck` clean, lint clean on touched files, `test` 568/568, `next build` OK.
+- **NOT verified:** no browser pass (no HR or franchisee login tried); other HR-visible API routes beyond tracker were not individually audited.
+- **Needs a human:** create an HR user (Users page) and a franchisee, try them (see chat). Prod: additive migration `20261212120000_offer_letter` must run before the push; nothing pushed or committed.

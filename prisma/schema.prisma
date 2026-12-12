@@ -1628,3 +1628,38 @@ model ExpenseTokenLine {
 
   @@index([tokenId])
 }
+
+// ---------------------------------------------------------------------------
+// Offer Letter Generator (docs/offer-letter/offer-letter-plan.md). Only the form fields are stored; the PDF is
+// regenerated from them. Made-by is a name snapshot (no User relation), like Site Expense.
+// ---------------------------------------------------------------------------
+
+enum OfferPositionType {
+  CHEF
+  OTHER
+}
+
+model OfferLetter {
+  id              String            @id @default(cuid())
+  letterDate      DateTime          @db.Date
+  fullName        String
+  positionType    OfferPositionType
+  /// Only meaningful when positionType is OTHER; empty for Chef.
+  positionName    String            @default("")
+  city            String
+  reportingDate   DateTime          @db.Date
+  acceptBy        DateTime          @db.Date
+  /// Whole rupees per month.
+  salary          Int
+  /// Stored in UPPERCASE.
+  company         String
+  footerAddress   String
+  createdByUserId String?
+  createdByName   String
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([createdAt])
+  @@index([fullName])
+  @@index([company])
+}

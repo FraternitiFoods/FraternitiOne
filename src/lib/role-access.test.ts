@@ -2,18 +2,18 @@ import { describe, expect, it } from "vitest";
 import type { Role } from "@prisma/client";
 import { canSeeModule, landingPathForRole, type AppModule } from "./role-access";
 
-const NO_BOQ_ROLES: Role[] = ["SALES", "LEGAL", "HR", "CULINARY", "MARKETING"];
+const NO_BOQ_ROLES: Role[] = ["SALES", "LEGAL", "CULINARY", "MARKETING"];
 const ONBOARDING_ROLES: Role[] = ["ADMIN", "SALES", "LEGAL", "ACCOUNTS", "MANAGEMENT"];
 const BOQ_ROLES: Role[] = ["ADMIN", "OPERATIONS", "PROJECT_MANAGER", "INTERIORS", "ACCOUNTS", "MANAGEMENT"];
 
 function visibleModules(role: Role): AppModule[] {
-  const all: AppModule[] = ["dashboard", "site-tracker", "site-boq", "operations-boq", "store-onboarding"];
+  const all: AppModule[] = ["dashboard", "site-tracker", "site-boq", "operations-boq", "store-onboarding", "offer-letter"];
   return all.filter((m) => canSeeModule(role, m));
 }
 
 describe("role-access — sidebar modules per role (plan.md section 12)", () => {
-  it("Marketing/HR/Culinary see Dashboard + Site Tracker only", () => {
-    for (const role of ["HR", "CULINARY", "MARKETING"] as Role[]) {
+  it("Marketing/Culinary see Dashboard + Site Tracker only", () => {
+    for (const role of ["CULINARY", "MARKETING"] as Role[]) {
       expect(visibleModules(role), role).toEqual(["dashboard", "site-tracker"]);
     }
   });
@@ -30,8 +30,9 @@ describe("role-access — sidebar modules per role (plan.md section 12)", () => 
     }
   });
 
-  it("Admin, Accounts, Management see all five modules", () => {
-    for (const role of ["ADMIN", "ACCOUNTS", "MANAGEMENT"] as Role[]) {
+  it("Accounts, Management see all five modules; Admin also sees Offer Letter", () => {
+    expect(visibleModules("ADMIN")).toEqual(["dashboard", "site-tracker", "site-boq", "operations-boq", "store-onboarding", "offer-letter"]);
+    for (const role of ["ACCOUNTS", "MANAGEMENT"] as Role[]) {
       expect(visibleModules(role), role).toEqual(["dashboard", "site-tracker", "site-boq", "operations-boq", "store-onboarding"]);
     }
     expect(ONBOARDING_ROLES.every((r) => canSeeModule(r, "store-onboarding"))).toBe(true);
@@ -39,6 +40,23 @@ describe("role-access — sidebar modules per role (plan.md section 12)", () => 
 
   it("FRANCHISEE sees Dashboard only", () => {
     expect(visibleModules("FRANCHISEE")).toEqual(["dashboard"]);
+  });
+});
+
+describe("role-access — Offer Letter", () => {
+  it("HR sees Offer Letter and nothing else", () => {
+    expect(visibleModules("HR")).toEqual(["offer-letter"]);
+  });
+
+  it("Admin sees Offer Letter too; every other role (incl. FRANCHISEE) does not", () => {
+    expect(canSeeModule("ADMIN", "offer-letter")).toBe(true);
+    for (const role of ["FRANCHISEE", "SALES", "LEGAL", "INTERIORS", "PROJECT_MANAGER", "ACCOUNTS", "CULINARY", "MARKETING", "OPERATIONS", "MANAGEMENT"] as Role[]) {
+      expect(canSeeModule(role, "offer-letter"), role).toBe(false);
+    }
+  });
+
+  it("HR lands on /offer-letter", () => {
+    expect(landingPathForRole("HR")).toBe("/offer-letter");
   });
 });
 

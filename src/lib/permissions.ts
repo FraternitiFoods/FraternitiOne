@@ -20,6 +20,7 @@ import {
   SITE_EXPENSE_VIEW_ROLES,
   TRACKER_EDIT_ROLES,
   isExternalRole,
+  isOfferLetterOnlyRole,
 } from "@/lib/role-access";
 
 /**
@@ -127,7 +128,7 @@ export function canCreatePo(user: Pick<CurrentUser, "role">): boolean {
  * pages and APIs.
  */
 export function canViewSiteTracker(user: Pick<CurrentUser, "role">): boolean {
-  return !isExternalRole(user.role);
+  return !isExternalRole(user.role) && !isOfferLetterOnlyRole(user.role);
 }
 
 /**
