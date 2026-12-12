@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { downloadOfferLetterPdf } from "@/lib/offer-letter/pdf-download";
@@ -24,6 +25,28 @@ import { LetterPreview } from "./letter-preview";
 export type CompanySuggestion = { company: string; address: string };
 
 const INPUT = "h-11 text-base";
+
+/** Outlet label shown in the dropdown, and the company (legal entity) it puts on the letter. */
+const COMPANY_OPTIONS = [
+  { label: "TULSI ASHOK VIHAR - MK FOODS", company: "MK FOODS" },
+  { label: "TULSI AGRA - VAAS FOODS", company: "VAAS FOODS" },
+  { label: "TULSI INDORE - AGANYA FOODS LLP", company: "AGANYA FOODS LLP" },
+  { label: "TULSI SPACTURM MALL - AARUNYA HOSPITALITY", company: "AARUNYA HOSPITALITY" },
+  { label: "TULSI R-CUBE MALL - MISHRA KITCHEN LEGACY", company: "MISHRA KITCHEN LEGACY" },
+  { label: "TULSI BANGALORE - SHIVAM SHYAAM FOODS LLP", company: "SHIVAM SHYAAM FOODS LLP" },
+  { label: "TULSI ELAN EPIC - Quenchers Restaurant LLP", company: "QUENCHERS RESTAURANT LLP" },
+  { label: "TULSI MOHALI - PUNJAB FLAME", company: "PUNJAB FLAME" },
+  { label: "TULSI PRYAGRAJ - Vrinda Associate", company: "VRINDA ASSOCIATE" },
+];
+const OTHER_COMPANY = "Other";
+const COMPANY_ITEMS = [...COMPANY_OPTIONS.map((o) => o.label), OTHER_COMPANY];
+
+/** Which dropdown entry matches a saved company (editing a saved letter); unknown names count as Other. */
+function companyChoiceFor(company: string): string | null {
+  const c = company.trim().toUpperCase();
+  if (!c) return null;
+  return COMPANY_OPTIONS.find((o) => o.company === c)?.label ?? OTHER_COMPANY;
+}
 
 function Field({ label, error, hint, children }: { label: string; error?: string; hint?: string; children: ReactNode }) {
   return (
@@ -52,6 +75,7 @@ export function OfferLetterForm({
   const [showErrors, setShowErrors] = useState(false);
   const [busy, setBusy] = useState(false);
   const listId = useId();
+  const [companyChoice, setCompanyChoice] = useState<string | null>(() => companyChoiceFor((initial ?? emptyForm()).company));
 
   const errors = useMemo(() => validateForm(form), [form]);
   const liveData = useMemo(() => toLetterData(form), [form]);
@@ -159,19 +183,26 @@ export function OfferLetterForm({
         </Field>
 
         <Field label="Company name" error={err("company")} hint="Saved in capital letters.">
-          <Input
-            className={INPUT}
-            list={suggestions.length ? `${listId}-company` : undefined}
-            maxLength={FIELD_LIMITS.company}
-            value={form.company}
-            onChange={(e) => pickCompany(e.target.value)}
+          <Combobox
+            className="h-11"
+            items={COMPANY_ITEMS}
+            value={companyChoice}
+            placeholder="Search or select outlet"
+            onValueChange={(v) => {
+              setCompanyChoice(v);
+              if (v === OTHER_COMPANY) pickCompany("");
+              else if (v) pickCompany(COMPANY_OPTIONS.find((o) => o.label === v)?.company ?? "");
+            }}
           />
-          {suggestions.length > 0 && (
-            <datalist id={`${listId}-company`}>
-              {[...new Set(suggestions.map((s) => s.company))].map((c) => (
-                <option key={c} value={c} />
-              ))}
-            </datalist>
+          {companyChoice === OTHER_COMPANY && (
+            <Input
+              className={cn(INPUT, "mt-2")}
+              placeholder="Type the company name"
+              aria-label="Company name"
+              maxLength={FIELD_LIMITS.company}
+              value={form.company}
+              onChange={(e) => pickCompany(e.target.value)}
+            />
           )}
         </Field>
 
