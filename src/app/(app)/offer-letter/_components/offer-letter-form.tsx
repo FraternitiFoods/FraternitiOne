@@ -6,8 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { downloadOfferLetterPdf } from "@/lib/offer-letter/pdf-download";
-import { saveOfferLetter } from "../actions";
+import { buildOfferLetterPdfBase64, downloadOfferLetterPdf } from "@/lib/offer-letter/pdf-download";
+import { FIXED_CC, resolveRecipients } from "@/lib/offer-letter/email";
+import type { OfferLetterSent } from "@/lib/offer-letter/data";
+import { saveOfferLetter, sendOfferLetterEmail } from "../actions";
 import {
   FIELD_LIMITS,
   emptyForm,
@@ -63,11 +65,14 @@ export function OfferLetterForm({
   suggestions = [],
   letterId = null,
   initial,
+  sent = null,
 }: {
   suggestions?: CompanySuggestion[];
   /** Set when editing a saved letter. */
   letterId?: string | null;
   initial?: OfferLetterFormState;
+  /** Set when this saved letter was already emailed. */
+  sent?: OfferLetterSent | null;
 }) {
   const [form, setForm] = useState<OfferLetterFormState>(() => initial ?? emptyForm());
   // Once saved, further clicks update the same letter instead of making a duplicate.
@@ -75,6 +80,10 @@ export function OfferLetterForm({
   const [showErrors, setShowErrors] = useState(false);
   const [busy, setBusy] = useState(false);
   const listId = useId();
+  const [mailTo, setMailTo] = useState("");
+  const [mailCc, setMailCc] = useState("");
+  const [mailError, setMailError] = useState<string | undefined>();
+  const [sentInfo, setSentInfo] = useState<OfferLetterSent | null>(sent);
   const [companyChoice, setCompanyChoice] = useState<string | null>(() => companyChoiceFor((initial ?? emptyForm()).company));
 
   const errors = useMemo(() => validateForm(form), [form]);
@@ -116,6 +125,43 @@ export function OfferLetterForm({
       toast.success("Letter saved and PDF downloaded.");
     } catch {
       toast.error("The letter could not be saved or the PDF could not be made. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendEmail() {
+    setShowErrors(true);
+    if (Object.keys(errors).length > 0) {
+      toast.error("Some details are missing or wrong. Please check the red messages.");
+      return;
+    }
+    const recipients = resolveRecipients(mailTo, mailCc);
+    if (!recipients.ok) {
+      setMailError(recipients.message);
+      return;
+    }
+    setMailError(undefined);
+    if (sentInfo && !window.confirm(`This letter was already emailed to ${sentInfo.to}. Send it again?`)) return;
+    setBusy(true);
+    try {
+      const saved = await saveOfferLetter(savedId, form);
+      if (!saved.ok) {
+        toast.error(saved.message);
+        return;
+      }
+      setSavedId(saved.id);
+      const pdfBase64 = await buildOfferLetterPdfBase64(toLetterData(form));
+      const res = await sendOfferLetterEmail({ id: saved.id, to: mailTo, extraCc: mailCc, pdfBase64 });
+      if (!res.ok) {
+        setMailError(res.message);
+        toast.error(res.message);
+        return;
+      }
+      setSentInfo({ at: new Date().toISOString(), to: res.sentTo, by: "" });
+      toast.success(`Letter emailed to ${res.sentTo}.`);
+    } catch {
+      toast.error("The email could not be sent. Nothing was marked as sent. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -224,8 +270,30 @@ export function OfferLetterForm({
         </Field>
 
         <Button type="submit" size="lg" className="h-12 w-full text-base" disabled={busy}>
-          {busy ? "Making PDF…" : "Download PDF"}
+          {busy ? "Please wait…" : "Download PDF"}
         </Button>
+
+        <div className="space-y-4 border-t pt-5">
+          <h2 className="text-lg font-semibold">Send by email</h2>
+          <Field label="Candidate's email (To)" error={mailError}>
+            <Input
+              type="email"
+              className={INPUT}
+              placeholder="candidate@example.com"
+              maxLength={254}
+              value={mailTo}
+              onChange={(e) => setMailTo(e.target.value)}
+            />
+          </Field>
+          <Field label="Extra CC (optional)" hint="Separate several addresses with a comma.">
+            <Input className={INPUT} placeholder="franchisee@example.com" maxLength={400} value={mailCc} onChange={(e) => setMailCc(e.target.value)} />
+          </Field>
+          <p className="text-sm text-muted-foreground">Always CC: {FIXED_CC.join(", ")}</p>
+          {sentInfo && <p className="text-sm font-medium">Already emailed to {sentInfo.to}.</p>}
+          <Button type="button" variant="outline" size="lg" className="h-12 w-full text-base" disabled={busy} onClick={() => void sendEmail()}>
+            {busy ? "Please wait…" : sentInfo ? "Send email again" : "Send email"}
+          </Button>
+        </div>
       </form>
 
       <div className="lg:sticky lg:top-6 lg:self-start">

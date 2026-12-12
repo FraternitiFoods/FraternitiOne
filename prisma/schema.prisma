@@ -1656,6 +1656,10 @@ model OfferLetter {
   footerAddress   String
   createdByUserId String?
   createdByName   String
+  /// Last time the letter was emailed to the candidate (null = never sent).
+  sentAt          DateTime?
+  sentTo          String?
+  sentByName      String?
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
 

@@ -56,6 +56,7 @@ export default async function OfferLetterPage(props: { searchParams: Promise<Rec
                 <TableHead className="text-right">Salary</TableHead>
                 <TableHead>Made by</TableHead>
                 <TableHead>Made on</TableHead>
+                <TableHead>Emailed</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -69,6 +70,9 @@ export default async function OfferLetterPage(props: { searchParams: Promise<Rec
                   <TableCell className="text-right">₹{formatIndianNumber(r.data.salary)}</TableCell>
                   <TableCell>{r.createdByName}</TableCell>
                   <TableCell>{madeOn(r.createdAt)}</TableCell>
+                  <TableCell className="text-sm" title={r.sent ? `Sent to ${r.sent.to} by ${r.sent.by}` : undefined}>
+                    {r.sent ? `Sent ${madeOn(r.sent.at)}` : <span className="text-muted-foreground">Not sent</span>}
+                  </TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-2">
                       <DownloadButton data={r.data} />

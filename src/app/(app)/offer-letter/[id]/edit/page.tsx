@@ -11,7 +11,7 @@ export default async function EditOfferLetterPage(props: { params: Promise<{ id:
   return (
     <div>
       <PageHeader title="Edit offer letter" subtitle="Change anything and download again. This updates the same letter." isFranchisee={false} />
-      <OfferLetterForm suggestions={suggestions} letterId={id} initial={formFromLetter(letter)} />
+      <OfferLetterForm suggestions={suggestions} letterId={id} initial={formFromLetter(letter.data)} sent={letter.sent} />
     </div>
   );
 }

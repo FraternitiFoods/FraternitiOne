@@ -87,9 +87,13 @@ export async function sendEmail(params: {
   text: string;
   html: string;
   attachments?: { filename: string; content: Buffer }[];
+  /** Overrides EMAIL_FROM (offer letters send as the logged-in HR person). */
+  from?: string;
+  replyTo?: string;
 }): Promise<void> {
   const { error } = await getClient().emails.send({
-    from: getFrom(),
+    from: params.from ?? getFrom(),
+    replyTo: params.replyTo,
     to: params.to,
     cc: params.cc && params.cc.length ? params.cc : undefined,
     subject: params.subject,
