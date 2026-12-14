@@ -1,112 +1,74 @@
 import Link from "next/link";
-import { forbidden } from "next/navigation";
-import { requireSiteExpenseUser } from "@/lib/site-expense-access";
-import { siteExpenseScope } from "@/lib/permissions";
-import { getSitesOverview } from "@/lib/site-expense-data";
-import { PageHeader } from "@/components/page-header";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatDate } from "@/lib/format";
-import { SiteExpenseSubNav } from "../_components/sub-nav";
-import { money } from "../_components/format-money";
+import { db } from "@/lib/db";
+import { getSiteContracts } from "@/lib/site-expense/data-contracts";
+import { listEntries } from "@/lib/site-expense/data-ledger";
+import { diffDays, formatDateKey, keyFromDbDate, todayKey } from "@/lib/site-expense/dates";
+import { num } from "@/lib/site-expense/db-read";
+import { Card, Empty, Kpi, KpiGrid, Pill, inr, td, tdNum, th } from "../_components/bits";
+import { ApproveAll, LedgerTable, ManualRowForm } from "../_components/ledger-table";
+import { Pager } from "../_components/pager";
+import { SitePicker } from "../_components/site-picker";
 
-const SORTS = {
-  name: "Name",
-  left: "Left to reimburse",
-  paid: "Total paid",
-  last: "Last entry",
-} as const;
-type SortKey = keyof typeof SORTS;
-
-const SILENT_AFTER_DAYS = 7;
-
-/** Handoff section 8: every site with its money picture; click one for its ledger. */
-export default async function SitesPage(props: PageProps<"/site-expense/sites">) {
-  const user = await requireSiteExpenseUser();
-  if (siteExpenseScope(user) === "NONE") forbidden();
-
+export default async function SitesPage(props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await props.searchParams;
-  const q = (typeof sp.q === "string" ? sp.q : "").trim().toLowerCase();
-  const sortParam = typeof sp.sort === "string" ? sp.sort : "name";
-  const sort: SortKey = sortParam in SORTS ? (sortParam as SortKey) : "name";
+  const siteId = typeof sp.site === "string" ? sp.site : null;
+  const page = Number(typeof sp.page === "string" ? sp.page : 1) || 1;
+  const sites = await db.siteExpSite.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } });
+  const site = sites.find((s) => s.id === siteId) ?? null;
+  const today = todayKey();
 
-  let sites = await getSitesOverview(user);
-  if (q) sites = sites.filter((s) => s.name.toLowerCase().includes(q));
-  sites = [...sites].sort((a, b) => {
-    if (sort === "left") return b.left - a.left || a.name.localeCompare(b.name);
-    if (sort === "paid") return b.paid - a.paid || a.name.localeCompare(b.name);
-    if (sort === "last") return (b.lastEntryAt ?? "").localeCompare(a.lastEntryAt ?? "") || a.name.localeCompare(b.name);
-    return a.name.localeCompare(b.name);
-  });
+  if (!site) {
+    const [per, last] = await Promise.all([
+      db.siteExpEntry.groupBy({ by: ["siteId"], where: { deletedAt: null, isAdvance: false, siteId: { not: null } }, _sum: { amountPaid: true, amountReceived: true }, _count: true }),
+      db.siteExpEntry.groupBy({ by: ["siteId"], where: { deletedAt: null, isAdvance: false, siteId: { not: null } }, _max: { date: true } }),
+    ]);
+    return (
+      <div className="space-y-4">
+        <SitePicker sites={sites} value={null} allowAll="— site chuno —" />
+        <Card title="Sabhi sites" note="Site ka naam dabao to uska ledger khulega.">
+          {sites.length === 0 ? <Empty>Abhi koi site nahi. &quot;New site &amp; category&quot; tab me site banao.</Empty> : (
+            <div className="overflow-x-auto"><table className="w-full text-sm">
+              <thead><tr><th className={th}>Site</th><th className={`${th} text-right`}>Paid</th><th className={`${th} text-right`}>Received</th><th className={`${th} text-right`}>Left</th><th className={`${th} text-right`}>Entries</th><th className={th}>Last entry</th></tr></thead>
+              <tbody>{sites.map((s) => {
+                const p = per.find((x) => x.siteId === s.id); const l = last.find((x) => x.siteId === s.id)?._max.date;
+                const lk = l ? keyFromDbDate(l) : null; const paid = num(p?._sum.amountPaid), rec = num(p?._sum.amountReceived);
+                return <tr key={s.id}><td className={td}><Link className="font-medium underline" href={`/site-expense/sites?site=${s.id}`}>{s.name}</Link></td><td className={tdNum}>{inr(paid)}</td><td className={tdNum}>{inr(rec)}</td><td className={tdNum}>{inr(paid - rec)}</td><td className={tdNum}>{p?._count ?? 0}</td><td className={td}>{lk ? formatDateKey(lk) : "—"} {lk && diffDays(lk, today) >= 7 && <Pill tone="warn">silent {diffDays(lk, today)} din</Pill>}</td></tr>;
+              })}</tbody></table></div>
+          )}
+        </Card>
+      </div>
+    );
+  }
+
+  const [list, cats, contracts, pendingCount] = await Promise.all([
+    listEntries({ siteId: site.id, status: "all", page }),
+    db.siteExpCategory.findMany({ select: { name: true } }),
+    getSiteContracts(site.id),
+    db.siteExpEntry.count({ where: { siteId: site.id, deletedAt: null, isAdvance: false, approvals: { none: {} } } }),
+  ]);
 
   return (
-    <div className="space-y-6">
-      <PageHeader title="Site Expense" subtitle="Each site's ledger: paid, received and left to reimburse." isFranchisee={false} />
-      <SiteExpenseSubNav active="sites" />
-
-      <form method="get" className="flex flex-wrap items-end gap-2">
-        <Input name="q" defaultValue={q} placeholder="Search sites…" className="max-w-64" aria-label="Search sites" />
-        <select
-          name="sort"
-          defaultValue={sort}
-          aria-label="Sort by"
-          className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none dark:bg-input/30"
-        >
-          {Object.entries(SORTS).map(([value, label]) => (
-            <option key={value} value={value}>Sort: {label}</option>
-          ))}
-        </select>
-        <Button type="submit" size="sm">Apply</Button>
-      </form>
-
-      <div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10 [&_[data-slot=table-container]]:max-h-[75vh] [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-card">
-        <Table>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead>Site</TableHead>
-              <TableHead className="text-right">Entries</TableHead>
-              <TableHead className="text-right">Paid</TableHead>
-              <TableHead className="text-right">Received</TableHead>
-              <TableHead className="text-right">Left to reimburse</TableHead>
-              <TableHead>Last entry</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {sites.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={6} className="py-10 text-center text-sm text-muted-foreground">
-                  {q ? "No site matches your search." : "No sites available."}
-                </TableCell>
-              </TableRow>
-            )}
-            {sites.map((s) => (
-              <TableRow key={s.id}>
-                <TableCell className="font-medium">
-                  <Link href={`/site-expense/sites/${s.id}`} className="underline-offset-2 hover:underline">{s.name}</Link>
-                </TableCell>
-                <TableCell className="text-right">{s.count}</TableCell>
-                <TableCell className="text-right">{money(s.paid)}</TableCell>
-                <TableCell className="text-right">{money(s.received)}</TableCell>
-                <TableCell className="text-right font-medium">{money(s.left)}</TableCell>
-                <TableCell className="whitespace-nowrap">
-                  {s.lastEntryAt ? (
-                    <>
-                      {formatDate(s.lastEntryAt)}
-                      {s.silentDays !== null && s.silentDays >= SILENT_AFTER_DAYS && (
-                        <Badge variant="destructive" className="ml-2">Silent {s.silentDays} days</Badge>
-                      )}
-                    </>
-                  ) : (
-                    <span className="text-muted-foreground">No entries yet</span>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SitePicker sites={sites} value={site.id} allowAll="Sabhi sites" />
+        <ApproveAll siteId={site.id} pendingCount={pendingCount} />
       </div>
+      <KpiGrid cols={3}>
+        <Kpi label="Total paid" value={inr(list.paid)} />
+        <Kpi label="Total received" value={inr(list.received)} />
+        <Kpi label="Amount left to be reimbursed" value={inr(list.left)} tone={list.left > 0 ? "warn" : undefined} />
+      </KpiGrid>
+      <Card title={`${site.name} — ledger`} note="Naye se purane. Received, tracking, bill aur filed yahin se badlo (Enter dabao).">
+        {list.rows.length === 0 ? <Empty>Is site me abhi koi entry nahi.</Empty> : <LedgerTable rows={list.rows} />}
+      </Card>
+      <Pager page={list.page} pageCount={list.pageCount} hrefFor={(p) => `/site-expense/sites?site=${site.id}&page=${p}`} />
+      <ManualRowForm siteId={site.id} categoryNames={cats.map((c) => c.name)} today={today} />
+      <Card title="Contractors" note="Naam pe click = signed letter" action={<Link href="/site-expense/contracts" className="text-sm underline">Contracts page</Link>}>
+        {contracts.length === 0 ? <Empty>Koi contract nahi.</Empty> : (
+          <table className="w-full text-sm"><thead><tr><th className={th}>Contractor</th><th className={`${th} text-right`}>Agreed</th><th className={`${th} text-right`}>Paid</th></tr></thead>
+            <tbody>{contracts.map((c) => <tr key={c.id}><td className={td}>{c.hasLetter ? <a className="underline" href={`/api/site-expense/files/contract-letter/${c.id}`} target="_blank" rel="noreferrer">{c.label}</a> : c.letterLink ? <a className="underline" href={c.letterLink} target="_blank" rel="noreferrer">{c.label}</a> : c.label}</td><td className={tdNum}>{inr(c.price)}</td><td className={tdNum}>{inr(c.paid)}</td></tr>)}</tbody></table>
+        )}
+      </Card>
     </div>
   );
 }

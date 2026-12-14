@@ -1,32 +1,14 @@
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
 
-/** Previous / next links that keep the other URL filters. */
-export function Pager({
-  page,
-  pageCount,
-  basePath,
-  params,
-}: {
-  page: number;
-  pageCount: number;
-  basePath: string;
-  params: Record<string, string | null | undefined>;
-}) {
+/** Previous / next with "page x of y" (server-side pagination, 50 per page). */
+export function Pager({ page, pageCount, hrefFor }: { page: number; pageCount: number; hrefFor: (page: number) => string }) {
   if (pageCount <= 1) return null;
-  const href = (p: number) => {
-    const sp = new URLSearchParams();
-    for (const [k, v] of Object.entries(params)) if (v) sp.set(k, v);
-    sp.set("page", String(p));
-    return `${basePath}?${sp.toString()}`;
-  };
+  const cls = "rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted";
   return (
-    <nav aria-label="Pagination" className="flex items-center justify-between text-sm text-muted-foreground">
-      <span>Page {page} of {pageCount}</span>
-      <div className="flex gap-2">
-        {page > 1 && <Button nativeButton={false} size="sm" variant="outline" render={<Link href={href(page - 1)} />}>Previous</Button>}
-        {page < pageCount && <Button nativeButton={false} size="sm" variant="outline" render={<Link href={href(page + 1)} />}>Next</Button>}
-      </div>
+    <nav aria-label="Pages" className="flex items-center justify-center gap-3">
+      {page > 1 ? <Link className={cls} href={hrefFor(page - 1)}>← Pichla</Link> : <span className={`${cls} opacity-40`}>← Pichla</span>}
+      <span className="text-sm text-muted-foreground">Page {page} / {pageCount}</span>
+      {page < pageCount ? <Link className={cls} href={hrefFor(page + 1)}>Agla →</Link> : <span className={`${cls} opacity-40`}>Agla →</span>}
     </nav>
   );
 }

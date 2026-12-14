@@ -69,26 +69,11 @@ export const LOI_PREPARE_ROLES: readonly Role[] = ["ADMIN", "LEGAL"];
 export const COMPANY_SIGN_ROLES: readonly Role[] = ["ADMIN", "MANAGEMENT"];
 
 /**
- * Site Expense (docs/site-expense/site-expense-handoff.md section 4). ADMIN
- * only for now (owner decision, 2026-12-07). The handoff's five roles are kept
- * as separate sets so widening later is an edit here, no migration:
- *   Supervisor -> SUBMIT, Approver -> APPROVE, Accounts -> ACCOUNTS,
- *   Viewer -> VIEW only. Which existing Role plays Supervisor/Approver
- *   (e.g. PROJECT_MANAGER, MANAGEMENT) is still to be decided.
+ * Site Expense (docs/site-expense/site-expense-handoff.md section 2): ADMIN only for now. Every Site Expense
+ * page, Server Action and Route Handler checks THIS list (via site-expense/access.ts), so adding Supervisor,
+ * Accounts, Approver or PC later is an edit here plus the per-action rules in site-expense/entry-rules.ts.
  */
-export const SITE_EXPENSE_VIEW_ROLES: readonly Role[] = ["ADMIN"];
-
-/** Fill the New Expense form (limited to their sites via SiteExpenseSiteAccess; Admin sees all). */
-export const SITE_EXPENSE_SUBMIT_ROLES: readonly Role[] = ["ADMIN"];
-
-/** Tick / untick their own approver slot in the Entry Desk. */
-export const SITE_EXPENSE_APPROVE_ROLES: readonly Role[] = ["ADMIN"];
-
-/** Received, Pay Type, Token fields, final Budget Category, payment proof, Token, Contracts, Godown. */
-export const SITE_EXPENSE_ACCOUNTS_ROLES: readonly Role[] = ["ADMIN"];
-
-/** Settings, categories, approver slots, edit/delete any expense. */
-export const SITE_EXPENSE_ADMIN_ROLES: readonly Role[] = ["ADMIN"];
+export const SITE_EXPENSE_ROLES: readonly Role[] = ["ADMIN"];
 
 /** Offer Letter Generator (docs/offer-letter/offer-letter-plan.md): Admin and HR only. Never franchisees. */
 export const OFFER_LETTER_ROLES: readonly Role[] = ["ADMIN", "HR"];
@@ -114,7 +99,7 @@ export function canSeeModule(role: Role, module: AppModule): boolean {
     case "store-onboarding":
       return ONBOARDING_VIEW_ROLES.includes(role);
     case "site-expense":
-      return SITE_EXPENSE_VIEW_ROLES.includes(role);
+      return SITE_EXPENSE_ROLES.includes(role);
     case "offer-letter":
       return OFFER_LETTER_ROLES.includes(role);
   }

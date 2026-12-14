@@ -133,16 +133,6 @@ model User {
   paymentsReviewed             PaymentSubmission[]       @relation("PaymentReviewer")
   loiVersionsReleased          LoiVersion[]              @relation("LoiReleasedBy")
   esignAttemptsAsSigner        EsignAttempt[]            @relation("EsignSignerUser")
-  // --- site expense ---
-  approverSlots                ApproverSlot[]
-  siteExpenseAccess            SiteExpenseSiteAccess[]
-  expensesCreated              Expense[]                 @relation("ExpenseCreatedBy")
-  expensesDeleted              Expense[]                 @relation("ExpenseDeletedBy")
-  expenseFilesUploaded         ExpenseFile[]
-  expenseApprovals             ExpenseApproval[]
-  contractsEntered             Contract[]
-  stockInsEntered              StockIn[]
-  stockOutsSent                StockOut[]
 }
 
 /// Backs both the admin "invite" flow and self-service "forgot password".
@@ -269,13 +259,6 @@ model Site {
   purchaseOrders   PurchaseOrder[]
   trackerSiteSteps TrackerSiteStep[]
   opsBoqRows       OpsBoqRow[]
-  // --- site expense ---
-  expenses               Expense[]
-  siteExpenseBudgetInfo  SiteBudgetInfo?
-  siteExpenseBudgetLines SiteBudgetLine[]
-  siteExpenseContracts   Contract[]
-  siteExpenseStockOuts   StockOut[]
-  siteExpenseAccess      SiteExpenseSiteAccess[]
 }
 
 model Category {
@@ -357,10 +340,10 @@ model Item {
 }
 
 model ItemPhoto {
-  id         String   @id @default(cuid())
-  itemId     String
-  item       Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
-  storageKey String
+  id          String   @id @default(cuid())
+  itemId      String
+  item        Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  storageKey  String
   /// Cloudinary delivery URL (RM seed). When set, it wins over storageKey (B2).
   url         String?
   /// MD5 of the source image bytes: lets the importer skip an unchanged re-upload.
@@ -368,8 +351,8 @@ model ItemPhoto {
   /// Also the import's idempotency key (plan.md section 7: "idempotent by
   /// itemKey + index") — slot 0-2 of that item's photos, re-push replaces
   /// whatever already occupies this slot rather than appending.
-  sortOrder  Int      @default(0)
-  createdAt  DateTime @default(now())
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
 
   @@unique([itemId, sortOrder])
 }
@@ -432,43 +415,43 @@ model SiteItem {
 }
 
 model PurchaseOrder {
-  id              String              @id @default(cuid())
-  poNumber        String              @unique
-  siteId          String
-  categoryId      String
-  vendorId        String
-  site            Site                @relation(fields: [siteId], references: [id], onDelete: Restrict)
-  category        Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  vendor          Vendor              @relation(fields: [vendorId], references: [id], onDelete: Restrict)
-  poDate          DateTime
-  deliveryBy      DateTime?
-  deliveryDays    Int
-  paymentTerms    String
-  gstPercent      Decimal             @db.Decimal(5, 2)
+  id                 String              @id @default(cuid())
+  poNumber           String              @unique
+  siteId             String
+  categoryId         String
+  vendorId           String
+  site               Site                @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  category           Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  vendor             Vendor              @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  poDate             DateTime
+  deliveryBy         DateTime?
+  deliveryDays       Int
+  paymentTerms       String
+  gstPercent         Decimal             @db.Decimal(5, 2)
   /// Discount % applied to the subtotal BEFORE GST (sheet PurchaseOrder J22).
-  discountPercent Decimal             @default(0) @db.Decimal(5, 2)
-  discountAmount  Decimal             @default(0) @db.Decimal(14, 2)
-  subtotal        Decimal             @db.Decimal(14, 2)
-  gstAmount       Decimal             @db.Decimal(14, 2)
-  total           Decimal             @db.Decimal(14, 2)
-  status          PurchaseOrderStatus @default(DRAFT)
+  discountPercent    Decimal             @default(0) @db.Decimal(5, 2)
+  discountAmount     Decimal             @default(0) @db.Decimal(14, 2)
+  subtotal           Decimal             @db.Decimal(14, 2)
+  gstAmount          Decimal             @db.Decimal(14, 2)
+  total              Decimal             @db.Decimal(14, 2)
+  status             PurchaseOrderStatus @default(DRAFT)
   /// PO tracking (sheet PO Tracker): dates are typed in by a person, mails and
   /// the delay report key off them.
-  expectedDispatchOn  DateTime?
-  expectedDeliveryOn  DateTime?
-  dispatchMailSentAt  DateTime?
-  deliveryMailSentAt  DateTime?
-  vendorMailSentAt    DateTime?
-  createdById     String
-  createdBy       User                @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  expectedDispatchOn DateTime?
+  expectedDeliveryOn DateTime?
+  dispatchMailSentAt DateTime?
+  deliveryMailSentAt DateTime?
+  vendorMailSentAt   DateTime?
+  createdById        String
+  createdBy          User                @relation(fields: [createdById], references: [id], onDelete: Restrict)
   /// Snapshots of company/vendor/site details as they were at PO creation
   /// time (plan.md section 3) — the PDF must not change retroactively if the
   /// live Vendor/Site/settings rows are edited later.
-  companySnapshot Json
-  vendorSnapshot  Json
-  siteSnapshot    Json
-  termsSnapshot   Json
-  createdAt       DateTime            @default(now())
+  companySnapshot    Json
+  vendorSnapshot     Json
+  siteSnapshot       Json
+  termsSnapshot      Json
+  createdAt          DateTime            @default(now())
 
   lines       PoLine[]
   dispatches  PoDispatch[]
@@ -1285,348 +1268,439 @@ model NotificationLog {
 }
 
 // ---------------------------------------------------------------------------
-// Site Expense module (docs/site-expense/site-expense-handoff.md).
-// Starts empty; the website is the master (no sheet sync). Money is
-// Decimal(14,2) rupees like the rest of the schema. Derived values (site
-// totals, budget actuals, contract paid/balance, stock on hand, KPIs) are
-// never stored.
+// Site Expense module (rebuild, 2026-12-11). Spec: docs/site-expense/site-expense-handoff.md
+// (git-ignored folder). Starts empty; the website is the master (no sheet sync,
+// no import). Everything is prefixed `SiteExp` so these tables can be added to
+// prod BEFORE the old module's tables are dropped (see
+// prisma/pending-drop-old-site-expense). Money is Decimal(14,2) rupees; dates
+// are IST calendar days stored as @db.Date. Totals (site ledger, budget,
+// contract paid, stock on hand, dashboard) are never stored - always computed.
+// Actors are stored as snapshots (id + name), not FKs, so history survives.
 // ---------------------------------------------------------------------------
 
-/// Category.formGroup says which "What kind of spend?" list a category shows in
-/// on the supervisor form (NONE = reachable only via Entry Desk / Budget
-/// Category). Expense.formGroup is what the supervisor picked; OTHERS = they
-/// typed their own category name.
-enum ExpenseFormGroup {
+enum SiteExpSource {
+  SITE_FORM
+  VENDOR_FORM
+  OFFICE_FORM
+  PETTY_FORM
+  MANUAL
+  GODOWN
+  PURCHASE
+  ADVANCE_ADJUST
+}
+
+/// Which Site-form list (Mistri / Material) a category belongs to. NONE = only reachable from the website.
+enum SiteExpFormKind {
   MISTRI
   MATERIAL
-  TRAVEL
-  OTHERS
   NONE
 }
 
-enum ExpenseSource {
-  FORM
-  MANUAL
-  STOCK_OUT
+enum SiteExpTokenSection {
+  SITE
+  VENDOR_CONTRACTOR
+  OTHER_MISC
 }
 
-enum ExpenseFileKind {
-  BILL
-  PROOF
+/// Pay type labels (meaning not modelled; they are just three columns on the token).
+enum SiteExpPayType {
+  A
+  B
+  P
 }
 
-/// Which configurable list an ExpenseOption belongs to (handoff D8 + section 6).
-enum ExpenseOptionKind {
-  PAYER
-  MODE
-  PAY_TYPE
-  TOKEN_SECTION
+enum SiteExpApproverSlot {
+  YASH
+  KARAN
+  ROHIT
 }
 
-/// Budget category master (handoff D9). `mainGroup` carries its number prefix,
-/// e.g. "1. Construction Work & Labour", and is the grouping on the budget grid.
-model ExpenseCategory {
-  id        String           @id @default(cuid())
-  mainGroup String
-  name      String
-  sortOrder Int              @default(0)
-  formGroup ExpenseFormGroup @default(NONE)
-  isActive  Boolean          @default(true)
-  createdAt DateTime         @default(now())
-  updatedAt DateTime         @updatedAt
-
-  expenses       Expense[]        @relation("ExpenseFormCategory")
-  budgetExpenses Expense[]        @relation("ExpenseBudgetCategory")
-  budgetLines    SiteBudgetLine[]
-
-  @@unique([mainGroup, name])
+enum SiteExpFormName {
+  SITE
+  VENDOR
+  OFFICE
+  PETTY
 }
 
-/// One of the approver ticks (handoff D7). `key` (SLOT_1..SLOT_3) is the stable
-/// identity; `label` ("Yash", "Karan Sir", ...) and the linked user are
-/// editable. Never hardcode names or emails.
-model ApproverSlot {
+enum SiteExpSubmissionStatus {
+  RECEIVED
+  PROCESSED
+  ERROR
+}
+
+enum SiteExpPaidBy {
+  OFFICE
+  CONTRACTOR
+  OTHER
+}
+
+model SiteExpSite {
   id        String   @id @default(cuid())
-  key       String   @unique
-  label     String
-  userId    String?
-  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-  isActive  Boolean  @default(true)
-  sortOrder Int      @default(0)
+  name      String
+  /// name trimmed + lower-cased: the case-insensitive uniqueness key.
+  nameKey   String   @unique
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  approvals ExpenseApproval[]
-
-  @@index([userId])
+  entries      SiteExpEntry[]
+  contracts    SiteExpContract[]
+  purchases    SiteExpPurchase[]
+  stockOuts    SiteExpStockOut[]
+  budgetInfo   SiteExpBudgetInfo?
+  expectedRows SiteExpExpectedBudget[]
 }
 
-/// Configurable option lists: payers, modes of payment, pay types (A/B/P),
-/// token sections. `value` is the stable code stored on rows; `label` is what
-/// people see and can be edited (handoff D8: the A/B/P meaning is not
-/// documented, so never hardcode it).
-model ExpenseOption {
-  id        String            @id @default(cuid())
-  kind      ExpenseOptionKind
-  value     String
-  label     String
-  sortOrder Int               @default(0)
-  isActive  Boolean           @default(true)
-  createdAt DateTime          @default(now())
-  updatedAt DateTime          @updatedAt
+model SiteExpCategory {
+  id         String          @id @default(cuid())
+  /// e.g. "1. Construction Work & Labour". The number prefix orders the groups.
+  groupName  String
+  name       String          @unique
+  sortOrder  Int             @default(0)
+  inSiteForm Boolean         @default(false)
+  formKind   SiteExpFormKind @default(NONE)
+  /// The "Uncategorized" row in group 11: where unmatched manual / godown entries land.
+  isFallback Boolean         @default(false)
+  createdAt  DateTime        @default(now())
 
-  @@unique([kind, value])
+  entries  SiteExpEntry[]
+  expected SiteExpExpectedBudget[]
 }
 
-/// Which sites a supervisor may fill expenses for / see (handoff section 4).
-/// Admin ignores this table.
-model SiteExpenseSiteAccess {
-  id        String   @id @default(cuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  siteId    String
-  site      Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
-
-  @@unique([userId, siteId])
-  @@index([siteId])
-}
-
-/// One spend. `deletedAt` is a soft delete: EVERY read must filter it out so
-/// totals, budget and tokens never include a deleted row.
-model Expense {
-  id                 String           @id @default(cuid())
-  siteId             String
-  site               Site             @relation(fields: [siteId], references: [id], onDelete: Restrict)
-  expenseDate        DateTime         @db.Date
-  enteredAt          DateTime         @default(now())
-  /// Name typed on the form (defaults to the logged-in user's name).
-  filledBy           String
-  createdByUserId    String?
-  createdBy          User?            @relation("ExpenseCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
-  formGroup          ExpenseFormGroup
-  /// Category chosen on the form. Null when formGroup = OTHERS (typed name).
-  categoryId         String?
-  category           ExpenseCategory? @relation("ExpenseFormCategory", fields: [categoryId], references: [id], onDelete: Restrict)
-  /// Final category set by Accounts; budget uses this, falling back to categoryId.
-  budgetCategoryId   String?
-  budgetCategory     ExpenseCategory? @relation("ExpenseBudgetCategory", fields: [budgetCategoryId], references: [id], onDelete: Restrict)
-  customCategoryName String?
-  /// Optional "from where to where" for Travel spends.
-  travelRoute        String?
-  /// Snapshot of the category name (or the typed name for OTHERS) at submit time.
-  particulars        String
-  details            String?
-  vendorBillDetails  String?
-  /// ExpenseOption.value (kind PAYER / MODE / PAY_TYPE / TOKEN_SECTION). Strings
-  /// because the lists are configurable. "SITE_SUPERVISOR" is the payer code
-  /// whose Received is entered by Accounts; any other payer auto-sets Received = Paid.
-  payer              String
-  modeOfPayment      String
-  amountPaid         Decimal          @db.Decimal(14, 2)
-  amountReceived     Decimal          @default(0) @db.Decimal(14, 2)
-  taxInvoice         Boolean          @default(false)
-  contractId         String?
-  contract           Contract?        @relation(fields: [contractId], references: [id], onDelete: SetNull)
-  payType            String?
-  tokenDate          DateTime?        @db.Date
-  tokenSection       String?
-  tokenPaid          Boolean          @default(false)
-  /// Amounts Accounts has actually given for this entry, in the three Pay Type columns (A/B/P) of its day's Token.
-  /// Requested = amountPaid in the column of `payType`. tokenPaid follows: true once given >= requested.
-  tokenGivenA        Decimal          @default(0) @db.Decimal(14, 2)
-  tokenGivenB        Decimal          @default(0) @db.Decimal(14, 2)
-  tokenGivenP        Decimal          @default(0) @db.Decimal(14, 2)
-  source             ExpenseSource    @default(FORM)
-  deletedAt          DateTime?
-  deletedById        String?
-  deletedBy          User?            @relation("ExpenseDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
-  createdAt          DateTime         @default(now())
-  updatedAt          DateTime         @updatedAt
-
-  files     ExpenseFile[]
-  approvals ExpenseApproval[]
-  /// Set when source = STOCK_OUT (the StockOut owns the link).
-  stockOut  StockOut?
-
-  @@index([siteId, expenseDate])
-  @@index([enteredAt])
-  @@index([deletedAt])
-  @@index([contractId])
-  @@index([tokenDate])
-  @@index([createdByUserId])
-}
-
-/// Bill photos and payment proofs, stored privately in B2 (signed-URL access).
-model ExpenseFile {
-  id           String          @id @default(cuid())
-  expenseId    String
-  expense      Expense         @relation(fields: [expenseId], references: [id], onDelete: Cascade)
-  kind         ExpenseFileKind
-  /// Unique: one stored object can be attached to one expense only (also makes a double-submit a no-op).
-  storageKey   String          @unique
-  fileName     String
-  mimeType     String
-  sizeBytes    Int
-  uploadedById String?
-  uploadedBy   User?           @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
-  uploadedAt   DateTime        @default(now())
-
-  @@index([expenseId])
-}
-
-/// Current tick state per (expense, slot). The append-only tick/untick history
-/// is written to AuditEvent (entityType "ExpenseApproval").
-model ExpenseApproval {
+/// The centre of the module. Everything else is a view of entries or a follow-up on one.
+model SiteExpEntry {
   id        String       @id @default(cuid())
-  expenseId String
-  expense   Expense      @relation(fields: [expenseId], references: [id], onDelete: Cascade)
-  slotId    String
-  slot      ApproverSlot @relation(fields: [slotId], references: [id], onDelete: Restrict)
-  approved  Boolean      @default(false)
-  byId      String?
-  by        User?        @relation(fields: [byId], references: [id], onDelete: SetNull)
-  at        DateTime     @default(now())
+  /// Null only for contractor advances (isAdvance).
+  siteId    String?
+  site      SiteExpSite? @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  isAdvance Boolean      @default(false)
 
-  @@unique([expenseId, slotId])
-  @@index([slotId])
+  date           DateTime @db.Date
+  particulars    String
+  amountPaid     Decimal  @db.Decimal(14, 2)
+  /// Null = reimbursement still pending (payer Site Supervisor / manual).
+  amountReceived Decimal? @db.Decimal(14, 2)
+
+  /// Current ("Budget") category. categoryId is null when the text isn't a known category (the "Others" bucket).
+  categoryId       String?
+  category         SiteExpCategory? @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  categoryText     String
+  /// What the filler chose / typed; never changed by Accounts.
+  originalCategory String
+
+  source       SiteExpSource
+  payer        String?
+  mode         String?
+  filledBy     String?
+  details      String?
+  vendorText   String?
+  taxInvoice   Boolean?
+  /// Drive / form upload links (stored as links only).
+  photoLinks   String[]
+  trackingId   String?
+  billReceived Boolean       @default(false)
+  filedPrinted Boolean       @default(false)
+
+  payType      SiteExpPayType?
+  tokenDate    DateTime?            @db.Date
+  tokenSection SiteExpTokenSection?
+  /// Money actually given for this entry (<= amountPaid). Single source of truth for token "Given".
+  tokenPaid    Decimal              @default(0) @db.Decimal(14, 2)
+
+  contractId  String?
+  contract    SiteExpContract? @relation("EntryContract", fields: [contractId], references: [id], onDelete: SetNull)
+  /// OP-0001 style ref when the entry came from a purchase.
+  purchaseRef String?
+
+  submissionId String?
+  submission   SiteExpFormSubmission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
+  /// Vendor multi-site split: 0..n within one submission (idempotency).
+  splitIndex   Int                    @default(0)
+
+  createdByName   String
+  createdByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+  deletedByName   String?
+
+  approvals   SiteExpApproval[]
+  proofs      SiteExpProof[]
+  purchase    SiteExpPurchase?
+  stockOut    SiteExpStockOut?
+  advanceMove SiteExpAdvanceMove?
+
+  @@unique([submissionId, splitIndex])
+  @@index([siteId, date])
+  @@index([deletedAt, date])
+  @@index([tokenDate, payType])
+  @@index([contractId])
+  @@index([createdAt])
+  @@index([categoryId])
 }
 
-model SiteBudgetInfo {
-  id          String    @id @default(cuid())
-  siteId      String    @unique
-  site        Site      @relation(fields: [siteId], references: [id], onDelete: Cascade)
-  projectName String?
-  startDate   DateTime? @db.Date
-  endDate     DateTime? @db.Date
-  location    String?
-  managerName String?
-  areaSqft    Decimal?  @db.Decimal(12, 2)
-  updatedAt   DateTime  @updatedAt
+/// Current tick state. Untick deletes the row; every tick/untick is logged in SiteExpAuditLog.
+model SiteExpApproval {
+  id       String              @id @default(cuid())
+  entryId  String
+  entry    SiteExpEntry        @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  slot     SiteExpApproverSlot
+  byUserId String?
+  byName   String
+  at       DateTime            @default(now())
+
+  @@unique([entryId, slot])
 }
 
-/// "Expected" amount for one category on one site. Actuals are computed.
-model SiteBudgetLine {
-  id             String          @id @default(cuid())
-  siteId         String
-  site           Site            @relation(fields: [siteId], references: [id], onDelete: Cascade)
-  categoryId     String
-  category       ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  expectedAmount Decimal         @default(0) @db.Decimal(14, 2)
-  updatedAt      DateTime        @updatedAt
+/// Per-entry payment proof (separate from the token proof). removedAt keeps the log.
+model SiteExpProof {
+  id             String       @id @default(cuid())
+  entryId        String
+  entry          SiteExpEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  storageKey     String
+  fileName       String
+  mimeType       String
+  sizeBytes      Int
+  uploadedByName String
+  uploadedAt     DateTime     @default(now())
+  removedAt      DateTime?
+  removedByName  String?
 
-  @@unique([siteId, categoryId])
+  @@index([entryId])
 }
 
-model Contract {
-  id               String   @id @default(cuid())
-  /// "C-001" style, allocated in a transaction.
-  code             String   @unique
-  date             DateTime @db.Date
-  siteId           String
-  site             Site     @relation(fields: [siteId], references: [id], onDelete: Restrict)
-  contractorName   String
-  scope            String
-  agreedPrice      Decimal  @db.Decimal(14, 2)
-  /// B2 key of the signed letter (private, signed-URL access).
-  signedLetterKey  String?
-  signedLetterName String?
-  enteredById      String?
-  enteredBy        User?    @relation(fields: [enteredById], references: [id], onDelete: SetNull)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+model SiteExpAuditLog {
+  id          String   @id @default(cuid())
+  at          DateTime @default(now())
+  entityType  String
+  entityId    String
+  /// Entry the event belongs to, when there is one (for the per-entry history).
+  entryId     String?
+  action      String
+  actorName   String
+  actorUserId String?
+  oldValue    Json?
+  newValue    Json?
 
-  expenses Expense[]
+  @@index([entityType, entityId])
+  @@index([entryId])
+  @@index([at])
+}
+
+/// Token proof (a day's row, several files). rowKey = "S:<siteId>" for a Site-section row, "E:<entryId>" otherwise.
+model SiteExpTokenProof {
+  id             String    @id @default(cuid())
+  day            DateTime  @db.Date
+  rowKey         String
+  storageKey     String
+  fileName       String
+  mimeType       String
+  sizeBytes      Int
+  uploadedByName String
+  uploadedAt     DateTime  @default(now())
+  removedAt      DateTime?
+  removedByName  String?
+
+  @@index([day, rowKey])
+}
+
+/// "PC checked" tick of the token tracker.
+model SiteExpTokenDay {
+  day         DateTime  @id @db.Date
+  pcChecked   Boolean   @default(false)
+  pcCheckedBy String?
+  pcCheckedAt DateTime?
+}
+
+model SiteExpContract {
+  id            String       @id @default(cuid())
+  /// C-001, C-002 ...
+  code          String       @unique
+  date          DateTime     @db.Date
+  /// Null = "Multiple" (master contract for a contractor's multi-site advance).
+  siteId        String?
+  site          SiteExpSite? @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  contractor    String
+  /// "Name", or "Name (2)" for the same contractor twice on one site.
+  label         String
+  scope         String?
+  price         Decimal      @db.Decimal(14, 2)
+  letterKey     String?
+  letterName    String?
+  letterLink    String?
+  enteredByName String
+  createdAt     DateTime     @default(now())
+  deletedAt     DateTime?
+
+  entries      SiteExpEntry[]       @relation("EntryContract")
+  purchases    SiteExpPurchase[]
+  advanceMoves SiteExpAdvanceMove[] @relation("MasterContract")
+  shareMoves   SiteExpAdvanceMove[] @relation("ShareContract")
+
+  @@index([siteId])
+  @@index([contractor])
+}
+
+/// Advance of a "Multiple" master contract moved onto a site's share contract.
+model SiteExpAdvanceMove {
+  id               String          @id @default(cuid())
+  masterContractId String
+  master           SiteExpContract @relation("MasterContract", fields: [masterContractId], references: [id], onDelete: Restrict)
+  shareContractId  String
+  share            SiteExpContract @relation("ShareContract", fields: [shareContractId], references: [id], onDelete: Restrict)
+  /// The site entry this adjustment created. Deleting that entry deletes the move (cascade).
+  entryId          String          @unique
+  entry            SiteExpEntry    @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  amount           Decimal         @db.Decimal(14, 2)
+  date             DateTime        @db.Date
+  note             String?
+  createdByName    String
+  createdAt        DateTime        @default(now())
+
+  @@index([masterContractId])
+}
+
+/// Office / contractor purchase register. OP-0001 ...
+model SiteExpPurchase {
+  id            String           @id @default(cuid())
+  ref           String           @unique
+  siteId        String
+  site          SiteExpSite      @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  date          DateTime         @db.Date
+  item          String
+  categoryText  String
+  categoryId    String?
+  total         Decimal          @db.Decimal(14, 2)
+  paidBy        SiteExpPaidBy
+  contractId    String?
+  contract      SiteExpContract? @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  /// Covered by the contract price: register only, no entry / budget / token.
+  covered       Boolean          @default(false)
+  settled       Decimal          @default(0) @db.Decimal(14, 2)
+  tokenType     SiteExpPayType?
+  proofLink     String?
+  note          String?
+  /// Null when covered.
+  entryId       String?          @unique
+  entry         SiteExpEntry?    @relation(fields: [entryId], references: [id], onDelete: SetNull)
+  enteredByName String
+  createdAt     DateTime         @default(now())
 
   @@index([siteId])
 }
 
-model StockItem {
+model SiteExpStockItem {
   id        String   @id @default(cuid())
   name      String   @unique
   unit      String
   minStock  Decimal  @default(0) @db.Decimal(12, 2)
-  isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
 
-  stockIns  StockIn[]
-  stockOuts StockOut[]
+  ins  SiteExpStockIn[]
+  outs SiteExpStockOut[]
 }
 
-model StockIn {
-  id          String    @id @default(cuid())
-  date        DateTime  @db.Date
-  itemId      String
-  item        StockItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
-  qty         Decimal   @db.Decimal(12, 2)
-  rate        Decimal   @db.Decimal(14, 2)
-  vendor      String?
-  billNo      String?
-  enteredById String?
-  enteredBy   User?     @relation(fields: [enteredById], references: [id], onDelete: SetNull)
-  remark      String?
-  createdAt   DateTime  @default(now())
+model SiteExpStockIn {
+  id            String           @id @default(cuid())
+  itemId        String
+  item          SiteExpStockItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  date          DateTime         @db.Date
+  qty           Decimal          @db.Decimal(12, 2)
+  /// Total value of this lot (rate = amount / qty).
+  amount        Decimal          @db.Decimal(14, 2)
+  vendor        String?
+  note          String?
+  enteredByName String
+  createdAt     DateTime         @default(now())
 
   @@index([itemId])
 }
 
-/// Creating a StockOut also creates an Expense (source STOCK_OUT) in the same
-/// transaction; `expenseId` is the link.
-model StockOut {
-  id                String    @id @default(cuid())
-  date              DateTime  @db.Date
-  itemId            String
-  item              StockItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
-  qty               Decimal   @db.Decimal(12, 2)
-  siteId            String
-  site              Site      @relation(fields: [siteId], references: [id], onDelete: Restrict)
-  /// Average rate at the time of dispatch.
-  rate              Decimal   @db.Decimal(14, 2)
-  sentById          String?
-  sentBy            User?     @relation(fields: [sentById], references: [id], onDelete: SetNull)
-  challanOrReceiver String?
-  remark            String?
-  expenseId         String?   @unique
-  expense           Expense?  @relation(fields: [expenseId], references: [id], onDelete: SetNull)
-  createdAt         DateTime  @default(now())
+model SiteExpStockOut {
+  id            String           @id @default(cuid())
+  itemId        String
+  item          SiteExpStockItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  date          DateTime         @db.Date
+  qty           Decimal          @db.Decimal(12, 2)
+  siteId        String
+  site          SiteExpSite      @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  takenBy       String
+  remark        String?
+  /// The site entry this stock-out keeps in sync (value = qty x average rate).
+  entryId       String?          @unique
+  entry         SiteExpEntry?    @relation(fields: [entryId], references: [id], onDelete: SetNull)
+  enteredByName String
+  createdAt     DateTime         @default(now())
 
   @@index([itemId])
   @@index([siteId])
 }
 
-/// One token per date.
-model ExpenseToken {
-  id        String   @id @default(cuid())
-  date      DateTime @unique @db.Date
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  lines ExpenseTokenLine[]
+/// Team Petty Cash entries marked "Office": kept here only; no site entry, no totals.
+model SiteExpPettyOffice {
+  id           String                 @id @default(cuid())
+  date         DateTime               @db.Date
+  name         String
+  head         String
+  purpose      String?
+  amount       Decimal                @db.Decimal(14, 2)
+  mode         String?
+  billNo       String?
+  proofLink    String?
+  submissionId String?                @unique
+  submission   SiteExpFormSubmission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
+  createdAt    DateTime               @default(now())
 }
 
-/// Manually typed lines for the Vendor/Contractors and Other/Misc sections.
-/// Site-section rows come from Expenses with this tokenDate. A/B/P columns map
-/// to the three configurable PAY_TYPE options.
-model ExpenseTokenLine {
-  id          String       @id @default(cuid())
-  tokenId     String
-  token       ExpenseToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
-  /// ExpenseOption.value of kind TOKEN_SECTION (VENDOR_CONTRACTORS or OTHER_MISC).
-  section     String
-  lineDate    DateTime?    @db.Date
+model SiteExpBudgetInfo {
+  siteId      String      @id
+  site        SiteExpSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  projectName String?
+  startDate   DateTime?   @db.Date
+  endDate     DateTime?   @db.Date
   location    String?
-  particulars String
-  requestedA  Decimal      @default(0) @db.Decimal(14, 2)
-  requestedB  Decimal      @default(0) @db.Decimal(14, 2)
-  requestedP  Decimal      @default(0) @db.Decimal(14, 2)
-  givenA      Decimal      @default(0) @db.Decimal(14, 2)
-  givenB      Decimal      @default(0) @db.Decimal(14, 2)
-  givenP      Decimal      @default(0) @db.Decimal(14, 2)
-  sortOrder   Int          @default(0)
-  createdAt   DateTime     @default(now())
+  manager     String?
+  areaSqft    Decimal?    @db.Decimal(12, 2)
+  updatedAt   DateTime    @updatedAt
+}
 
-  @@index([tokenId])
+model SiteExpExpectedBudget {
+  siteId     String
+  site       SiteExpSite     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  categoryId String
+  category   SiteExpCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  amount     Decimal         @db.Decimal(14, 2)
+  updatedAt  DateTime        @updatedAt
+
+  @@id([siteId, categoryId])
+}
+
+/// Raw payload of every Google Form response, stored BEFORE processing. Idempotent on (form, responseId).
+model SiteExpFormSubmission {
+  id          String                  @id @default(cuid())
+  form        SiteExpFormName
+  responseId  String
+  payload     Json
+  status      SiteExpSubmissionStatus @default(RECEIVED)
+  /// Set when status = ERROR (e.g. "Site nahi mila").
+  error       String?
+  /// Processed, but something needs a human look (equal split, ambiguous contract ...).
+  warning     String?
+  receivedAt  DateTime                @default(now())
+  processedAt DateTime?
+  attempts    Int                     @default(0)
+
+  entries     SiteExpEntry[]
+  pettyOffice SiteExpPettyOffice?
+
+  @@unique([form, responseId])
+  @@index([status])
+  @@index([receivedAt])
+}
+
+/// Atomic counters (purchase refs, contract codes).
+model SiteExpCounter {
+  key   String @id
+  value Int    @default(0)
 }
 
 // ---------------------------------------------------------------------------

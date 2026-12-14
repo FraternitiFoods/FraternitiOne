@@ -70,3 +70,6 @@ design-reference/
 /.claude/context/
 docs/site-expense/site-expense-handoff.md
 reference/Site_Exp_Sheet_export.txt
+
+# Site Expense handoff folder: holds sheet/form IDs and real amounts
+docs/site-expense/

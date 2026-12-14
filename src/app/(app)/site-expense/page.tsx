@@ -1,226 +1,156 @@
 import Link from "next/link";
-import { PlusIcon } from "lucide-react";
-import { cn } from "cn";
-import { requireSiteExpenseUser } from "@/lib/site-expense-access";
-import { canSubmitSiteExpense } from "@/lib/permissions";
-import { ensureSiteExpenseReady } from "@/lib/site-expense-data";
-import { getOverview } from "@/lib/site-expense-overview-data";
-import { SILENT_AFTER_DAYS } from "@/lib/site-expense-report-calc";
-import { formatDate } from "@/lib/format";
-import { PageHeader } from "@/components/page-header";
-import { StatCard } from "@/components/stat-card";
-import { Button } from "@/components/ui/button";
-import { SiteExpenseSubNav } from "./_components/sub-nav";
-import { money } from "./_components/format-money";
-import { SiteFilter } from "./_components/site-filter";
-import { DailyChart } from "./_components/daily-chart";
-import { ShareBars } from "./_components/share-bars";
-import { CategoryTable } from "./_components/category-table";
-import { LatestEntries } from "./_components/latest-entries";
+import { getDashboard } from "@/lib/site-expense/data-dashboard";
+import { formatDateKey } from "@/lib/site-expense/dates";
+import { Card, Kpi, KpiGrid, Pill, td, tdNum, th, inr, Empty } from "./_components/bits";
+import { SitePicker } from "./_components/site-picker";
 
-function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+export default async function DashboardPage(props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const sp = await props.searchParams;
+  const siteParam = typeof sp.site === "string" ? sp.site : null;
+  const d = await getDashboard(siteParam);
+  const sel = d.selected;
+  const maxBar = Math.max(1, ...d.series.map((b) => b.amount));
+  const maxTop = Math.max(1, ...d.top10.map((s) => s.left));
+  const maxCat = Math.max(1, ...(sel?.categories.groups.flatMap((g) => g.items.map((i) => i.paid)) ?? [1]));
+
   return (
-    <section className="space-y-3">
-      <div>
-        <h2 className="text-sm font-semibold tracking-wide uppercase">{title}</h2>
-        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    <div className="space-y-5">
+      <KpiGrid>
+        <Kpi label="Sites tracked" value={d.siteCount} />
+        <Kpi label="Total paid (all sites)" value={inr(d.paid)} />
+        <Kpi label="Total received" value={inr(d.received)} />
+        <Kpi label="Outstanding to reimburse" value={inr(d.outstanding)} tone={d.outstanding > 0 ? "warn" : undefined} />
+      </KpiGrid>
+      <KpiGrid>
+        <Kpi label="Form entries today" value={d.activity.todayCount} />
+        <Kpi label="Via form today" value={inr(d.activity.todayAmount)} />
+        <Kpi label="Via form, last 7 days" value={inr(d.activity.last7Amount)} hint="aaj milake" />
+        <Kpi label="Routing errors" value={d.routingErrors} tone={d.routingErrors ? "bad" : undefined} hint={d.routingErrors ? <Link className="underline" href="/site-expense/health">Data health me dekho</Link> : "koi nahi"} />
+      </KpiGrid>
+      <div className="flex flex-wrap gap-2">
+        <Pill>Entries 7 din: {d.activity.last7Count}</Pill>
+        <Pill>Entries is mahine: {d.activity.monthCount}</Pill>
+        <Pill>Via form is mahine: {inr(d.activity.monthAmount)}</Pill>
+        <Pill tone={d.activity.noTaxInvoice ? "warn" : "mute"}>Bina tax invoice: {d.activity.noTaxInvoice}</Pill>
+        <Pill tone={d.silent.length ? "warn" : "mute"}>Sites silent 7+ din: {d.silent.length}</Pill>
+        <Pill tone={d.warnings ? "warn" : "mute"}>Warnings: {d.warnings}</Pill>
       </div>
-      {children}
-    </section>
+      {d.silent.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Silent sites:{" "}
+          {d.silent.map((s) => (
+            <Link key={s.id} href={`/site-expense/sites?site=${s.id}`} className="mr-2 underline">{s.name} ({formatDateKey(s.lastEntryDate)})</Link>
+          ))}
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="text-base font-semibold">Selected site</h2>
+        <SitePicker sites={d.sites} value={sel?.site.id ?? null} allowAll="— site chuno —" />
+      </div>
+      {sel ? (
+        <KpiGrid>
+          <Kpi label={`${sel.site.name}: paid`} value={inr(sel.paid)} />
+          <Kpi label="Received" value={inr(sel.received)} />
+          <Kpi label="Left to reimburse" value={inr(sel.left)} tone={sel.left > 0 ? "warn" : undefined} />
+          <Kpi label="Entries / last entry" value={sel.entries} hint={sel.lastEntryDate ? formatDateKey(sel.lastEntryDate) : "abhi koi nahi"} />
+        </KpiGrid>
+      ) : (
+        <p className="text-sm text-muted-foreground">Ek site chuno to uska hisaab neeche dikhega.</p>
+      )}
+
+      <Card title="Category-wise" note={sel ? `Sabhi sites · ${sel.site.name} ka paid aur % saath me` : "Sabhi sites (main category kholo)"}>
+        {d.categories.groups.length === 0 ? <Empty>Abhi koi kharcha nahi.</Empty> : (
+          <div className="space-y-1">
+            {d.categories.groups.map((g) => {
+              const sg = sel?.categories.groups.find((x) => x.groupName === g.groupName);
+              return (
+                <details key={g.groupName} className="rounded-lg border border-border px-3 py-2">
+                  <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm">
+                    <span className="font-medium">{g.groupName}</span>
+                    <span className="tabular-nums">{inr(g.paid)} <span className="text-xs text-muted-foreground">· baaki {inr(g.balance)} · {(g.share * 100).toFixed(1)}%{sel ? ` · site ${inr(sg?.paid ?? 0)} (${(((sg?.paid ?? 0) / Math.max(sel.categories.total, 1)) * 100).toFixed(1)}%)` : ""}</span></span>
+                  </summary>
+                  <table className="mt-2 w-full text-sm">
+                    <thead><tr><th className={th}>Category</th><th className={`${th} text-right`}>Paid</th><th className={`${th} text-right`}>Received</th><th className={`${th} text-right`}>Balance</th><th className={`${th} text-right`}>Entries</th>{sel && <th className={`${th} text-right`}>{sel.site.name}</th>}</tr></thead>
+                    <tbody>
+                      {g.items.map((i) => (
+                        <tr key={i.name}><td className={td}>{i.name}</td><td className={tdNum}>{inr(i.paid)}</td><td className={tdNum}>{inr(i.received)}</td><td className={tdNum}>{inr(i.balance)}</td><td className={tdNum}>{i.count}</td>{sel && <td className={tdNum}>{inr(sg?.items.find((x) => x.name === i.name)?.paid ?? 0)}</td>}</tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </details>
+              );
+            })}
+            <div className="flex justify-between px-3 pt-2 text-sm font-semibold"><span>Total paid</span><span className="tabular-nums">{inr(d.categories.total)}</span></div>
+          </div>
+        )}
+      </Card>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card title="Form se kharcha, 14 din" note="Sabse unchi bar = 100%">
+          <div className="flex h-40 items-end gap-1" role="img" aria-label="Pichle 14 din ka form kharcha">
+            {d.series.map((b, i) => (
+              <div key={b.day} className="flex h-full flex-1 flex-col items-center justify-end text-[10px] text-muted-foreground" title={`${formatDateKey(b.day)}: ${inr(b.amount)}, ${b.count} entries`}>
+                <div className={`w-full rounded-t ${i === d.series.length - 1 ? "bg-primary" : "bg-primary/50"}`} style={{ height: `${Math.max(b.amount / maxBar * 85, b.amount ? 3 : 0)}%` }} />
+                <span className="mt-1">{b.day.slice(8)}</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+        <Card title="Top 10 sites — reimburse baaki">
+          {d.top10.filter((s) => s.left > 0).length === 0 ? <Empty>Kisi site ka reimburse baaki nahi.</Empty> : d.top10.filter((s) => s.left > 0).map((s) => (
+            <Link key={s.id} href={`/site-expense/sites?site=${s.id}`} className="mt-2 block">
+              <div className="flex justify-between text-sm"><span>{s.name}</span><b className="tabular-nums">{inr(s.left)}</b></div>
+              <div className="h-1.5 rounded bg-muted"><div className="h-full rounded bg-primary/60" style={{ width: `${(s.left / maxTop) * 100}%` }} /></div>
+            </Link>
+          ))}
+        </Card>
+        <Card title={sel ? `${sel.site.name} — category-wise paid` : "Selected site — category-wise paid"}>
+          {sel && sel.categories.groups.length ? sel.categories.groups.flatMap((g) => g.items).sort((a, b) => b.paid - a.paid).slice(0, 12).map((i) => (
+            <div key={i.name} className="mt-2"><div className="flex justify-between text-sm"><span>{i.name}</span><b className="tabular-nums">{inr(i.paid)}</b></div><div className="h-1.5 rounded bg-muted"><div className="h-full rounded bg-primary/60" style={{ width: `${(i.paid / maxCat) * 100}%` }} /></div></div>
+          )) : <Empty>{sel ? "Is site me abhi koi kharcha nahi." : "Pehle site chuno."}</Empty>}
+        </Card>
+        <Card title="Payer aur mode (sabhi sites)">
+          {d.payers.length === 0 ? <Empty>Abhi koi entry nahi.</Empty> : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <table className="w-full text-sm"><thead><tr><th className={th}>Payer</th><th className={`${th} text-right`}>₹</th></tr></thead><tbody>{d.payers.map((p) => <tr key={p.name}><td className={td}>{p.name}</td><td className={tdNum}>{inr(p.amount)}</td></tr>)}</tbody></table>
+              <table className="w-full text-sm"><thead><tr><th className={th}>Mode</th><th className={`${th} text-right`}>₹</th></tr></thead><tbody>{d.modes.map((p) => <tr key={p.name}><td className={td}>{p.name}</td><td className={tdNum}>{inr(p.amount)}</td></tr>)}</tbody></table>
+            </div>
+          )}
+        </Card>
+      </div>
+
+      <Card title="Latest 15 entries">
+        <EntryMini rows={d.latest} showSite />
+      </Card>
+      {sel && (
+        <Card title={`${sel.site.name} — latest 10`} action={<Link className="text-sm underline" href={`/site-expense/sites?site=${sel.site.id}`}>Poora ledger</Link>}>
+          <EntryMini rows={sel.latest} />
+        </Card>
+      )}
+    </div>
   );
 }
 
-const big = (value: string) => <span className="text-2xl tabular-nums sm:text-3xl">{value}</span>;
-const entries = (n: number) => `${n} ${n === 1 ? "entry" : "entries"}`;
-
-/** Handoff section 9: the company-wide money picture, with a site filter for the site blocks. Counts ALL entries (approved or not). */
-export default async function OverviewPage(props: PageProps<"/site-expense">) {
-  const user = await requireSiteExpenseUser();
-  await ensureSiteExpenseReady();
-
-  const sp = await props.searchParams;
-  const o = await getOverview(user, typeof sp.site === "string" ? sp.site : null);
-  const site = o.selectedSite;
-
+function EntryMini({ rows, showSite }: { rows: Awaited<ReturnType<typeof getDashboard>>["latest"]; showSite?: boolean }) {
+  if (rows.length === 0) return <Empty>Abhi koi entry nahi.</Empty>;
   return (
-    <div className="space-y-8">
-      <PageHeader
-        title="Site Expense"
-        subtitle="Company-wide money picture: paid, received and left to reimburse."
-        isFranchisee={false}
-        action={
-          canSubmitSiteExpense(user) ? (
-            <Button nativeButton={false} render={<Link href="/site-expense/new" />}>
-              <PlusIcon /> New expense
-            </Button>
-          ) : undefined
-        }
-      />
-      <SiteExpenseSubNav active="overview" />
-
-      {o.totals.count === 0 ? (
-        <div className="rounded-xl bg-card p-10 text-center ring-1 ring-foreground/10">
-          <h2 className="text-sm font-semibold">Nothing to show yet</h2>
-          <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">Totals and charts appear here once expenses are entered.</p>
-        </div>
-      ) : (
-        <>
-          <div className="space-y-2">
-            <SiteFilter sites={o.sites} selectedId={site?.id ?? null} />
-            <p className="text-xs text-muted-foreground">
-              Everything is company-wide except the blocks marked “Site”. This page counts every entry, approved or not.
-            </p>
-          </div>
-
-          {/* The three numbers that matter most. */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatCard label="Total paid" value={big(money(o.totals.paid))} caption={entries(o.totals.count)} />
-            <StatCard label="Total received" value={big(money(o.totals.received))} caption="Given back to people" />
-            <StatCard
-              label="Left to reimburse"
-              value={big(money(o.totals.left))}
-              caption="Paid minus received"
-              className="col-span-2 ring-2 ring-foreground/25 lg:col-span-1"
-            />
-            <StatCard label="Sites tracked" value={big(String(o.sitesTracked))} caption={`with entries, of ${o.activeSites} active sites`} className="col-span-2 lg:col-span-1" />
-          </div>
-
-          <Section title="Activity" hint="By the day the entry was made.">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <StatCard label="Today" value={money(o.today.paid)} caption={entries(o.today.count)} />
-              <StatCard label="Last 7 days" value={money(o.last7.paid)} caption={entries(o.last7.count)} />
-              <StatCard label="This month" value={money(o.month.paid)} caption={entries(o.month.count)} />
-            </div>
-            <div className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-              <div className="mb-3 text-sm font-medium">Last 14 days</div>
-              <DailyChart points={o.daily} />
-            </div>
-          </Section>
-
-          <Section title="Needs attention">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <StatCard
-                label="No tax invoice"
-                value={o.noTaxInvoice}
-                caption={`of ${entries(o.totals.count)}`}
-                captionClassName={o.noTaxInvoice > 0 ? "text-amber-700 dark:text-amber-400" : undefined}
-              />
-              <StatCard
-                label="Warnings"
-                value={o.missingPhoto}
-                caption={o.missingPhoto === 0 ? "Every entry has a bill photo" : "Entries missing a bill photo"}
-                captionClassName={o.missingPhoto > 0 ? "text-destructive" : undefined}
-              />
-              <div className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-                <div className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Sites silent {SILENT_AFTER_DAYS}+ days</div>
-                <div className="mt-1 text-2xl font-semibold">{o.silent.length}</div>
-                {o.silent.length === 0 ? (
-                  <div className="mt-1 text-xs text-muted-foreground">Every site with entries is active</div>
-                ) : (
-                  <details className="group mt-1">
-                    <summary className="cursor-pointer text-xs text-muted-foreground underline-offset-2 select-none hover:text-foreground hover:underline">
-                      Show the list
-                    </summary>
-                    <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto text-sm">
-                      {o.silent.map((s) => (
-                        <li key={s.id} className="flex items-center justify-between gap-2">
-                          <Link href={`/site-expense/sites/${s.id}`} className="truncate underline-offset-2 hover:underline">
-                            {s.name}
-                          </Link>
-                          <span className="shrink-0 text-xs text-muted-foreground">{s.days} days</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-              </div>
-            </div>
-          </Section>
-
-          {site && o.siteSummary && (
-            <Section title={`Site: ${site.name}`} hint="Only this site. Open its ledger for every entry.">
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatCard label="Paid" value={big(money(o.siteSummary.paid))} />
-                <StatCard label="Received" value={big(money(o.siteSummary.received))} />
-                <StatCard label="Left to reimburse" value={big(money(o.siteSummary.left))} />
-                <StatCard label="Entries" value={big(String(o.siteSummary.count))} caption={<Link href={`/site-expense/sites/${site.id}`} className="underline underline-offset-2">Open ledger</Link>} />
-              </div>
-            </Section>
-          )}
-
-          <div className="grid gap-8 lg:grid-cols-2">
-            <Section title="Top sites to reimburse" hint="Sites where the most money is still owed.">
-              {o.topSites.length === 0 ? (
-                <p className="rounded-xl bg-card p-8 text-center text-sm text-muted-foreground ring-1 ring-foreground/10">Nobody is owed money.</p>
-              ) : (
-                <ol className="divide-y divide-foreground/10 overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
-                  {o.topSites.map((s, i) => (
-                    <li key={s.id} className="flex items-start gap-3 px-4 py-3">
-                      <span className="mt-0.5 w-5 shrink-0 text-sm text-muted-foreground tabular-nums">{i + 1}</span>
-                      <div className="min-w-0 flex-1">
-                        <Link href={`/site-expense/sites/${s.id}`} className="block truncate text-sm font-medium underline-offset-2 hover:underline">
-                          {s.name}
-                        </Link>
-                        <div className="text-[11px] text-muted-foreground">
-                          Paid {money(s.paid)} · Received {money(s.received)} · {entries(s.count)}
-                          {s.lastEntryAt && <> · last {formatDate(s.lastEntryAt)}</>}
-                        </div>
-                      </div>
-                      <div className={cn("shrink-0 text-right text-sm font-semibold tabular-nums")}>{money(s.left)}</div>
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </Section>
-
-            <div className="space-y-8">
-              <Section title="Paid by who paid">
-                <div className="space-y-4 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-                  <div>
-                    {site && <div className="mb-2 text-xs font-medium text-muted-foreground">All sites</div>}
-                    <ShareBars rows={o.payers} />
-                  </div>
-                  {site && o.payersSite && (
-                    <div className="border-t border-foreground/10 pt-4">
-                      <div className="mb-2 text-xs font-medium text-muted-foreground">Site: {site.name}</div>
-                      <ShareBars rows={o.payersSite} emptyText="No entries for this site." />
-                    </div>
-                  )}
-                </div>
-              </Section>
-              <Section title="Paid by mode of payment">
-                <div className="space-y-4 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-                  <div>
-                    {site && <div className="mb-2 text-xs font-medium text-muted-foreground">All sites</div>}
-                    <ShareBars rows={o.modes} />
-                  </div>
-                  {site && o.modesSite && (
-                    <div className="border-t border-foreground/10 pt-4">
-                      <div className="mb-2 text-xs font-medium text-muted-foreground">Site: {site.name}</div>
-                      <ShareBars rows={o.modesSite} emptyText="No entries for this site." />
-                    </div>
-                  )}
-                </div>
-              </Section>
-            </div>
-          </div>
-
-          <Section title="By category" hint="Tap a group to see its items.">
-            <CategoryTable report={o.categoryReport} siteName={site?.name ?? null} />
-          </Section>
-
-          <div className="grid gap-8 lg:grid-cols-2">
-            <Section title="Latest 15 entries" hint="All sites.">
-              <LatestEntries entries={o.latestAll} slotCount={o.slotCount} showSite />
-            </Section>
-            {site && o.latestSite && (
-              <Section title={`Latest 10 for ${site.name}`}>
-                <LatestEntries entries={o.latestSite} slotCount={o.slotCount} showSite={false} emptyText="No entries for this site yet." />
-              </Section>
-            )}
-          </div>
-        </>
-      )}
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead><tr><th className={th}>Date</th>{showSite && <th className={th}>Site</th>}<th className={th}>Particulars</th><th className={th}>By</th><th className={`${th} text-right`}>Paid</th><th className={th}>Approval</th></tr></thead>
+        <tbody>
+          {rows.map((e) => (
+            <tr key={e.id}>
+              <td className={`${td} whitespace-nowrap`}>{formatDateKey(e.date)}</td>
+              {showSite && <td className={td}>{e.siteName}</td>}
+              <td className={td}>{e.particulars}</td>
+              <td className={td}>{e.filledBy ?? "-"}</td>
+              <td className={tdNum}>{inr(e.amountPaid)}</td>
+              <td className={td}>{e.isAdvance ? <Pill>advance</Pill> : e.ticks.length === 0 ? <Pill tone="warn">pending</Pill> : <Pill tone={e.ticks.length === 3 ? "good" : "warn"}>{e.ticks.length}/3</Pill>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
