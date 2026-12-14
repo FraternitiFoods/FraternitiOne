@@ -70,7 +70,7 @@ export function ManualRowForm({ siteId, categoryNames, today }: { siteId: string
         <label className="flex min-w-60 flex-1 flex-col gap-1 text-xs text-muted-foreground">Particulars<input required className={controlClass} value={part} placeholder="porter kiraya" onChange={(e) => setPart(e.target.value)} /></label>
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">Amount paid ₹<input required type="number" min="0.01" step="0.01" className={`${controlClass} w-32`} value={paid} onChange={(e) => setPaid(e.target.value)} /></label>
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">Amount received ₹<input type="number" min="0" step="0.01" className={`${controlClass} w-32`} value={rec} onChange={(e) => setRec(e.target.value)} /></label>
-        <Button disabled={pending}>Row jodo</Button>
+        <Button type="submit" disabled={pending}>Row jodo</Button>
       </form>
       <p className="mt-2 text-xs text-muted-foreground">Category apne aap: {guess ? <b>{guess}</b> : "likhna shuru karo."}</p>
     </Card>

@@ -39,14 +39,14 @@ export function BudgetView({ data }: { data: BudgetPageData }) {
               <input type={type} min={type === "number" ? 0 : undefined} step={type === "number" ? "0.01" : undefined} className={controlClass} value={info[k] ?? ""} onChange={(e) => setInfo({ ...info, [k]: e.target.value })} />
             </label>
           ))}
-          <div className="flex items-end"><Button disabled={pending}>Info save karo</Button></div>
+          <div className="flex items-end"><Button type="submit" disabled={pending}>Info save karo</Button></div>
         </form>
       </Card>
 
       <Card
         title="Breakup of total expenses"
         note="Till date = approved entries (Budget Category ke hisaab se). Expected khaali = budget nahi."
-        action={<Button disabled={pending || changed.length === 0} onClick={async () => {
+        action={<Button type="submit" disabled={pending || changed.length === 0} onClick={async () => {
           const r = await run(() => saveExpectedCells(data.site.id, changed.map(([categoryId, v]) => ({ categoryId, amount: v === "" ? null : v }))), { success: "Expected save ho gaya." });
           if (r.ok) setTyped({});
         }}>Expected save ({changed.length})</Button>}

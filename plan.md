@@ -1202,3 +1202,9 @@ Against the *real* prod DB: connected fine (confirming the quota error really wa
 - **Changed:** group list was ordered as text ("10." and "11." before "2."). New `src/lib/site-expense/category-order.ts` (+ test) sorts groups by number then `sortOrder`; used in the setup, desk, budget, contracts pages and the Forms options API (`getFormOptions`, so the Forms dropdowns get the same order).
 - **Verified:** `typecheck`, `lint` (0 errors), `test` 585/585. `createSite` run against the PREVIEW DB works (test row deleted, leftover count 0). Prod has 0 sites and 0 audit rows, so no site-create had succeeded there yet; the cause of the owner's failed attempt is unknown (screenshot showed an empty name field, no toast seen).
 - **Not verified:** no browser pass. Not committed/pushed.
+
+### 2026-12-14 - Site Expense: form buttons did nothing (fix)
+- **Root cause:** the shared `Button` is Base UI's and does not submit a form by itself; the 11 form buttons in Site Expense had no `type="submit"` (other modules do). Clicking "Site banao" sent no request: live logs showed no POST, prod `SiteExpSite` count 0.
+- **Changed:** `type="submit"` on the 11 form buttons in `budget-view`, `contracts-view`, `godown-view`, `ledger-table`, `setup-view` (Site banao, Naam badlo, Category jodo, Info save, Contract jodo, Adjust, Purchase jodo, Item jodo, Stock IN/OUT, Row jodo).
+- **Verified:** `typecheck`, `lint` (0 errors), `test` 585/585; counted 11 forms and 11 submit buttons. No browser pass.
+- **Needs a human:** after deploy, create a site on `/site-expense/setup`, try Row jodo / Item jodo, then delete test rows. Not committed/pushed yet.

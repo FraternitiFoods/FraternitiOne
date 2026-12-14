@@ -42,7 +42,7 @@ export function GodownView({ data }: { data: GodownPageData }) {
             <Field label="Naam"><input required className={controlClass} value={item.name} onChange={(e) => setItem({ ...item, name: e.target.value })} /></Field>
             <Field label="Unit"><select className={controlClass} value={item.unit} onChange={(e) => setItem({ ...item, unit: e.target.value })}>{STOCK_UNITS.map((u) => <option key={u}>{u}</option>)}</select></Field>
             <Field label="Min stock"><input type="number" min="0" step="0.01" className={controlClass} value={item.minStock} onChange={(e) => setItem({ ...item, minStock: e.target.value })} /></Field>
-            <Button disabled={pending}>Item jodo</Button>
+            <Button type="submit" disabled={pending}>Item jodo</Button>
           </form>
         </Card>
         <Card title="Stock IN (godown aaya)">
@@ -54,7 +54,7 @@ export function GodownView({ data }: { data: GodownPageData }) {
               <Field label="Total amount ₹"><input type="number" min="0" step="0.01" required className={controlClass} value={inF.amount} onChange={(e) => setInF({ ...inF, amount: e.target.value })} /></Field>
             </div>
             <Field label="Vendor (optional)"><input className={controlClass} value={inF.vendor} onChange={(e) => setInF({ ...inF, vendor: e.target.value })} /></Field>
-            <Button disabled={pending || !inF.itemId}>Stock IN save</Button>
+            <Button type="submit" disabled={pending || !inF.itemId}>Stock IN save</Button>
           </form>
         </Card>
         <Card title="Stock OUT (site ko bheja)" note="Save karte hi us site me Godown entry banti hai: paid = received = value, approval pending.">
@@ -67,7 +67,7 @@ export function GodownView({ data }: { data: GodownPageData }) {
             <Field label="Site"><select required className={controlClass} value={outF.siteId} onChange={(e) => setOutF({ ...outF, siteId: e.target.value })}>{data.sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
             <Field label="Kisne liya"><input required className={controlClass} value={outF.takenBy} onChange={(e) => setOutF({ ...outF, takenBy: e.target.value })} /></Field>
             <Field label="Remark"><input className={controlClass} value={outF.remark} onChange={(e) => setOutF({ ...outF, remark: e.target.value })} /></Field>
-            <Button disabled={pending || !outF.itemId || !outF.siteId}>Stock OUT save</Button>
+            <Button type="submit" disabled={pending || !outF.itemId || !outF.siteId}>Stock OUT save</Button>
           </form>
         </Card>
       </div>

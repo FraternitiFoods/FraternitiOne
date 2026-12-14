@@ -62,7 +62,7 @@ export function ContractsView({ data }: { data: ContractsPageData }) {
             <Field label="Scope of work" className="sm:col-span-2"><input className={controlClass} value={c.scope} onChange={(e) => setC({ ...c, scope: e.target.value })} /></Field>
             <Field label="Agreed price ₹"><input required type="number" min="1" step="0.01" className={controlClass} value={c.price} onChange={(e) => setC({ ...c, price: e.target.value })} /></Field>
             <Field label="Letter ka link (optional)"><input className={controlClass} value={c.letterLink} onChange={(e) => setC({ ...c, letterLink: e.target.value })} /></Field>
-            <div className="sm:col-span-2"><Button disabled={pending}>Contract jodo</Button></div>
+            <div className="sm:col-span-2"><Button type="submit" disabled={pending}>Contract jodo</Button></div>
           </form>
         </Card>
         <Card title="Contractor advance" note="Multiple-site contractor ka advance kisi site me adjust karo. Us site me entry banti hai (approval pending) aur advance balance ghat jata hai.">
@@ -79,7 +79,7 @@ export function ContractsView({ data }: { data: ContractsPageData }) {
               <Field label="Note" className="sm:col-span-2"><input className={controlClass} value={a.note} onChange={(e) => setA({ ...a, note: e.target.value })} /></Field>
               <div className="sm:col-span-2">
                 {master && shares.length === 0 && <p className="mb-2 text-xs text-amber-700">Is contractor ka kisi site me hissa (contract) nahi hai - pehle us site ka contract jodo.</p>}
-                <Button disabled={pending || !a.shareContractId}>Adjust karo</Button>
+                <Button type="submit" disabled={pending || !a.shareContractId}>Adjust karo</Button>
               </div>
             </form>
           )}
@@ -107,7 +107,7 @@ export function ContractsView({ data }: { data: ContractsPageData }) {
           <Field label="Token type (baaki ke liye)"><select className={controlClass} value={p.tokenType} onChange={(e) => setP({ ...p, tokenType: e.target.value })}><option value="">—</option><option>A</option><option>B</option><option>P</option></select></Field>
           <Field label="Proof link"><input className={controlClass} value={p.proofLink} onChange={(e) => setP({ ...p, proofLink: e.target.value })} /></Field>
           <Field label="Note"><input className={controlClass} value={p.note} onChange={(e) => setP({ ...p, note: e.target.value })} /></Field>
-          <div className="sm:col-span-2 lg:col-span-4"><Button disabled={pending}>Purchase jodo</Button></div>
+          <div className="sm:col-span-2 lg:col-span-4"><Button type="submit" disabled={pending}>Purchase jodo</Button></div>
         </form>
       </Card>
 
