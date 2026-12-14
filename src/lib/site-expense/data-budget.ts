@@ -1,3 +1,4 @@
+import { compareCategories } from "./category-order";
 import "server-only";
 
 import { db } from "@/lib/db";
@@ -16,6 +17,7 @@ export async function getBudgetPage(siteId: string) {
     getContractsPage(),
   ]);
   if (!site) return null;
+  cats.sort(compareCategories);
   const expected: Record<string, number> = Object.fromEntries(expectedRows.map((e) => [e.categoryId, num(e.amount)]));
   const lites = entries.map(toEntryLite);
   const budget = buildSiteBudget({

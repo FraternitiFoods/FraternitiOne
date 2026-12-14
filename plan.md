@@ -1197,3 +1197,8 @@ Against the *real* prod DB: connected fine (confirming the quota error really wa
 - **Verified:** `typecheck` clean, `lint` 0 errors (630 warnings, includes git-ignored local doc folders), `test` 583/583. Read the migration SQL first: only CREATE TABLE / INDEX / FK.
 - **NOT verified:** no browser pass; Google Forms script (`docs/site-expense/site-expense-forms.gs`) not run.
 - **Pending / needs a human:** push to `new-main` (needs fresh yes); set `SITE_EXPENSE_FORM_SECRET` on Vercel + redeploy; add real sites in Site Expense; run the Forms script; add file-upload questions by hand; THEN drop SQL in `prisma/pending-drop-old-site-expense` (separate yes).
+
+### 2026-12-14 - Site Expense: category groups sorted by number
+- **Changed:** group list was ordered as text ("10." and "11." before "2."). New `src/lib/site-expense/category-order.ts` (+ test) sorts groups by number then `sortOrder`; used in the setup, desk, budget, contracts pages and the Forms options API (`getFormOptions`, so the Forms dropdowns get the same order).
+- **Verified:** `typecheck`, `lint` (0 errors), `test` 585/585. `createSite` run against the PREVIEW DB works (test row deleted, leftover count 0). Prod has 0 sites and 0 audit rows, so no site-create had succeeded there yet; the cause of the owner's failed attempt is unknown (screenshot showed an empty name field, no toast seen).
+- **Not verified:** no browser pass. Not committed/pushed.

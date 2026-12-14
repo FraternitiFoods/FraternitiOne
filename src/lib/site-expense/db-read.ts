@@ -1,3 +1,4 @@
+import { compareCategories } from "./category-order";
 import "server-only";
 
 import type { Prisma } from "@prisma/client";
@@ -70,7 +71,7 @@ export async function listSites() {
 }
 
 export async function listCategories() {
-  return db.siteExpCategory.findMany({ orderBy: [{ groupName: "asc" }, { sortOrder: "asc" }, { name: "asc" }] });
+  return (await db.siteExpCategory.findMany()).sort(compareCategories);
 }
 
 export async function loadEntryLites(where: Prisma.SiteExpEntryWhereInput): Promise<EntryLite[]> {

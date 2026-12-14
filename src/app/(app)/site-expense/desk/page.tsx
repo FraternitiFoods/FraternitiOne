@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
+import { compareCategories } from "@/lib/site-expense/category-order";
 import { listEntries, type EntryFilters } from "@/lib/site-expense/data-ledger";
 import { toContractLite } from "@/lib/site-expense/db-read";
 import { Card, Empty, Kpi, KpiGrid, controlClass, inr } from "../_components/bits";
@@ -23,9 +24,10 @@ export default async function DeskPage(props: { searchParams: Promise<Record<str
   const [list, sites, cats, contracts] = await Promise.all([
     listEntries(filters),
     db.siteExpSite.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
-    db.siteExpCategory.findMany({ orderBy: [{ groupName: "asc" }, { sortOrder: "asc" }], select: { id: true, name: true, groupName: true } }),
+    db.siteExpCategory.findMany({ orderBy: [{ groupName: "asc" }, { sortOrder: "asc" }], select: { id: true, name: true, groupName: true, sortOrder: true } }),
     db.siteExpContract.findMany({ where: { deletedAt: null } }),
   ]);
+  cats.sort(compareCategories);
   const contractOpts = contracts.map(toContractLite).map((c) => ({ id: c.id, label: `${c.code} · ${c.label}`, siteId: c.siteId }));
   const qs = (over: Record<string, string | number | undefined>) => {
     const p = new URLSearchParams();

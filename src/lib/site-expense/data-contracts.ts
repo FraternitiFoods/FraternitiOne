@@ -1,3 +1,4 @@
+import { compareCategories } from "./category-order";
 import "server-only";
 
 import { db } from "@/lib/db";
@@ -35,9 +36,10 @@ export async function getContractsPage() {
     db.siteExpEntry.findMany({ where: { deletedAt: null, contractId: { not: null } }, include: entryWithTicks }),
     db.siteExpAdvanceMove.findMany(),
     db.siteExpSite.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
-    db.siteExpCategory.findMany({ orderBy: [{ groupName: "asc" }, { sortOrder: "asc" }], select: { id: true, name: true, groupName: true } }),
+    db.siteExpCategory.findMany({ orderBy: [{ groupName: "asc" }, { sortOrder: "asc" }], select: { id: true, name: true, groupName: true, sortOrder: true } }),
     db.siteExpPurchase.findMany({ orderBy: { ref: "desc" }, take: 200, include: { site: { select: { name: true } }, entry: { include: entryWithTicks } } }),
   ]);
+  cats.sort(compareCategories);
   const lite: ContractLite[] = contracts.map(toContractLite);
   const entryLites = entries.map(toEntryLite);
   const moveLites: AdvanceMoveLite[] = moves.map((m) => ({ masterContractId: m.masterContractId, entryId: m.entryId, amount: num(m.amount) }));

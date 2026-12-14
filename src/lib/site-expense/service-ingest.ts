@@ -1,3 +1,4 @@
+import { compareCategories } from "./category-order";
 import "server-only";
 
 import { z } from "zod";
@@ -149,8 +150,9 @@ export async function fixSiteAndRetry(id: string, siteId: string, actor: Actor) 
 export async function getFormOptions() {
   const [sites, cats] = await Promise.all([
     db.siteExpSite.findMany({ orderBy: { name: "asc" }, select: { name: true } }),
-    db.siteExpCategory.findMany({ orderBy: [{ groupName: "asc" }, { sortOrder: "asc" }], select: { name: true, groupName: true, isFallback: true, inSiteForm: true, formKind: true } }),
+    db.siteExpCategory.findMany({ orderBy: [{ groupName: "asc" }, { sortOrder: "asc" }], select: { name: true, groupName: true, isFallback: true, inSiteForm: true, formKind: true, sortOrder: true } }),
   ]);
+  cats.sort(compareCategories);
   return {
     sites: sites.map((s) => s.name),
     /** Site form lists: exactly the seeded ones; categories added later on the website are NOT in them. */
