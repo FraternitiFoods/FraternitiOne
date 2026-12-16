@@ -15,6 +15,7 @@ import {
   TRACKER_EDIT_ROLES,
   isExternalRole,
   isOfferLetterOnlyRole,
+  isAttendanceOnlyRole,
 } from "@/lib/role-access";
 
 /**
@@ -122,7 +123,7 @@ export function canCreatePo(user: Pick<CurrentUser, "role">): boolean {
  * pages and APIs.
  */
 export function canViewSiteTracker(user: Pick<CurrentUser, "role">): boolean {
-  return !isExternalRole(user.role) && !isOfferLetterOnlyRole(user.role);
+  return !isExternalRole(user.role) && !isOfferLetterOnlyRole(user.role) && !isAttendanceOnlyRole(user.role);
 }
 
 /**

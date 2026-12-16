@@ -1,7 +1,14 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { isOfferLetterOnlyRole, needsOnboardingPortal, OFFER_LETTER_PATH, ONBOARDING_WELCOME_PATH } from "@/lib/role-access";
+import {
+  ATTENDANCE_PATH,
+  isAttendanceOnlyRole,
+  isOfferLetterOnlyRole,
+  needsOnboardingPortal,
+  OFFER_LETTER_PATH,
+  ONBOARDING_WELCOME_PATH,
+} from "@/lib/role-access";
 import { logout } from "@/app/(auth)/login/actions";
 import { AppSidebar } from "@/components/app-sidebar";
 import { Button } from "@/components/ui/button";
@@ -25,6 +32,12 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   if (isOfferLetterOnlyRole(user.role)) {
     const pathname = (await headers()).get("x-pathname") ?? "";
     if (pathname && pathname !== OFFER_LETTER_PATH && !pathname.startsWith(`${OFFER_LETTER_PATH}/`)) redirect(OFFER_LETTER_PATH);
+  }
+
+  // Site Supervisors work in Attendance only (same backstop as HR above).
+  if (isAttendanceOnlyRole(user.role)) {
+    const pathname = (await headers()).get("x-pathname") ?? "";
+    if (pathname && pathname !== ATTENDANCE_PATH && !pathname.startsWith(`${ATTENDANCE_PATH}/`)) redirect(ATTENDANCE_PATH);
   }
 
   return (

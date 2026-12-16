@@ -67,6 +67,8 @@ enum Role {
   OPERATIONS
   MANAGEMENT
   ADMIN
+  /// Attendance module only (docs/attendance-plan.md). Logs in with a 10-digit mobile stored as `username`.
+  SITE_SUPERVISOR
 }
 
 /// AuditEvent.action. EXPORT is written by the Store Onboarding CSV export.
@@ -108,9 +110,14 @@ model User {
   loginLockedUntil    DateTime?
   role                Role
   isActive            Boolean   @default(true)
+  /// Attendance device lock (docs/attendance-plan.md section 6): the one phone a supervisor may use.
+  deviceId            String?
+  deviceBoundAt       DateTime?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
+  attSites                     AttSupervisorSite[]
+  attDays                      AttDay[]
   sessions                     Session[]
   passwordResetTokens          PasswordResetToken[]
   auditEvents                  AuditEvent[]
@@ -259,6 +266,10 @@ model Site {
   purchaseOrders   PurchaseOrder[]
   trackerSiteSteps TrackerSiteStep[]
   opsBoqRows       OpsBoqRow[]
+  attGeo           AttSiteGeo?
+  attSupervisors   AttSupervisorSite[]
+  attDays          AttDay[]
+  attWorkers       AttWorker[]
 }
 
 model Category {
@@ -1742,4 +1753,177 @@ model OfferLetter {
   @@index([createdAt])
   @@index([fullName])
   @@index([company])
+}
+
+// ---------------------------------------------------------------------------
+// Attendance module (2026-12-16). Spec: docs/attendance-plan.md. Same database, new tables only.
+// All dates are Asia/Kolkata local dates; all timestamps are UTC. Photos live in B2 (private), only the object key is stored.
+// ---------------------------------------------------------------------------
+
+enum AttDayStatus {
+  OPEN
+  COMPLETE
+  NO_CHECKOUT
+  MANUAL
+}
+
+enum AttDayType {
+  FULL
+  HALF
+  SHORT
+  ABSENT
+}
+
+enum AttReviewStatus {
+  PENDING
+  OK
+  REJECTED
+}
+
+enum AttEventType {
+  CHECK_IN
+  PRESENCE
+  CHECK_OUT
+}
+
+enum AttMark {
+  PRESENT
+  HALF
+  ABSENT
+}
+
+/// GPS point of a site, set by Admin standing on the site. Kept apart from Site so Site BOQ / Tracker are untouched.
+model AttSiteGeo {
+  siteId    String   @id
+  site      Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  lat       Float
+  lng       Float
+  radiusM   Int      @default(200)
+  accuracyM Float?
+  setById   String?
+  setByName String
+  setAt     DateTime @default(now())
+}
+
+model AttSupervisorSite {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  siteId    String
+  site      Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([userId, siteId])
+  @@index([siteId])
+}
+
+/// One row per supervisor per local date.
+model AttDay {
+  id           String          @id @default(cuid())
+  userId       String
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  siteId       String
+  site         Site            @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  date         DateTime        @db.Date
+  checkInAt    DateTime?
+  checkOutAt   DateTime?
+  status       AttDayStatus    @default(OPEN)
+  hoursWorked  Float?
+  late         Boolean         @default(false)
+  holidayWork  Boolean         @default(false)
+  dayType      AttDayType?
+  reviewStatus AttReviewStatus @default(OK)
+  reviewedById String?
+  reviewedBy   String?
+  reviewedAt   DateTime?
+  reviewReason String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  events AttEvent[]
+
+  @@unique([userId, date])
+  @@index([siteId, date])
+  @@index([date])
+  @@index([reviewStatus])
+}
+
+model AttEvent {
+  id                String       @id @default(cuid())
+  dayId             String
+  day               AttDay       @relation(fields: [dayId], references: [id], onDelete: Cascade)
+  type              AttEventType
+  /// Client-made unique id per capture so a flaky-network retry can not create a second event.
+  idempotencyKey    String       @unique
+  serverTime        DateTime     @default(now())
+  lat               Float?
+  lng               Float?
+  accuracyM         Float?
+  distanceFromSiteM Float?
+  siteId            String
+  /// B2 object key (private bucket, presigned on read). Nulled by the retention job.
+  photoKey          String?
+  /// ~96 px JPEG made on the phone (about 4 KB) for Admin tables, so a list never loads full photos. Nulled with photoKey.
+  thumbKey          String?
+  deviceId          String?
+  userAgent         String?
+  ip                String?
+  flags             String[]
+  /// 0-based index of the presence window (PRESENCE events only).
+  windowIndex       Int?
+
+  @@index([dayId])
+  @@index([serverTime])
+}
+
+model AttWorker {
+  id         String   @id @default(cuid())
+  siteId     String
+  site       Site     @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  name       String
+  trade      String
+  contractor String?
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  marks AttWorkerMark[]
+
+  @@index([siteId, active])
+}
+
+model AttWorkerMark {
+  workerId     String
+  worker       AttWorker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  date         DateTime  @db.Date
+  status       AttMark
+  markedById   String?
+  markedByName String
+  markedAt     DateTime  @default(now())
+
+  @@id([workerId, date])
+  @@index([date])
+}
+
+model AttHoliday {
+  date  DateTime @id @db.Date
+  label String
+}
+
+/// Single row (id "default"). Values per docs/attendance-plan.md section 3.
+model AttSetting {
+  id                   String   @id @default("default")
+  shiftStart           String   @default("09:30")
+  lateAfterMinutes     Int      @default(0)
+  halfDayMinHours      Float    @default(4)
+  fullDayMinHours      Float    @default(7)
+  radiusDefaultM       Int      @default(200)
+  weakGpsAccuracyM     Int      @default(100)
+  selfieRequired       Boolean  @default(true)
+  /// [{ "start": "12:00", "end": "13:30" }, ...] in IST.
+  presenceWindows      Json     @default("[{\"start\":\"12:00\",\"end\":\"13:30\"},{\"start\":\"15:30\",\"end\":\"17:00\"}]")
+  photoRetentionDays   Int      @default(90)
+  deviceLock           Boolean  @default(true)
+  allowWithoutLocation Boolean  @default(false)
+  adminCanMark         Boolean  @default(false)
+  updatedAt            DateTime @updatedAt
 }

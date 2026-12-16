@@ -37,6 +37,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Site Expense", href: "/site-expense", module: "site-expense" },
   { label: "Store Onboarding", href: "/store-onboarding", module: "store-onboarding" },
   { label: "Offer Letter", href: "/offer-letter", module: "offer-letter" },
+  { label: "Attendance", href: "/attendance", module: "attendance" },
 ];
 
 /**

@@ -17,7 +17,8 @@ export type AppModule =
   | "operations-boq"
   | "store-onboarding"
   | "site-expense"
-  | "offer-letter";
+  | "offer-letter"
+  | "attendance";
 
 /** The one external role. Dashboard shows them only their own assigned site; no other module. */
 export const EXTERNAL_ROLES: readonly Role[] = ["FRANCHISEE"];
@@ -78,6 +79,18 @@ export const SITE_EXPENSE_ROLES: readonly Role[] = ["ADMIN"];
 /** Offer Letter Generator (docs/offer-letter/offer-letter-plan.md): Admin and HR only. Never franchisees. */
 export const OFFER_LETTER_ROLES: readonly Role[] = ["ADMIN", "HR"];
 
+/**
+ * Attendance (docs/attendance-plan.md): Admin sees the admin area, a Site Supervisor sees only their own one-screen page.
+ * Reports and settings are Admin only for now (ATTENDANCE_ADMIN_ROLES).
+ */
+export const ATTENDANCE_ROLES: readonly Role[] = ["ADMIN", "SITE_SUPERVISOR"];
+export const ATTENDANCE_ADMIN_ROLES: readonly Role[] = ["ADMIN"];
+
+/** Site Supervisors work in Attendance only: no other module, and they land on /attendance. */
+export function isAttendanceOnlyRole(role: Role): boolean {
+  return role === "SITE_SUPERVISOR";
+}
+
 /** HR works in Offer Letter only: no Dashboard, Site Tracker or any other module, and they land on /offer-letter. */
 export function isOfferLetterOnlyRole(role: Role): boolean {
   return role === "HR";
@@ -90,9 +103,9 @@ export function isExternalRole(role: Role): boolean {
 export function canSeeModule(role: Role, module: AppModule): boolean {
   switch (module) {
     case "dashboard":
-      return !isOfferLetterOnlyRole(role);
+      return !isOfferLetterOnlyRole(role) && !isAttendanceOnlyRole(role);
     case "site-tracker":
-      return !isExternalRole(role) && !isOfferLetterOnlyRole(role);
+      return !isExternalRole(role) && !isOfferLetterOnlyRole(role) && !isAttendanceOnlyRole(role);
     case "site-boq":
     case "operations-boq":
       return BOQ_VIEW_ROLES.includes(role);
@@ -102,6 +115,8 @@ export function canSeeModule(role: Role, module: AppModule): boolean {
       return SITE_EXPENSE_ROLES.includes(role);
     case "offer-letter":
       return OFFER_LETTER_ROLES.includes(role);
+    case "attendance":
+      return ATTENDANCE_ROLES.includes(role);
   }
 }
 
@@ -121,10 +136,12 @@ export function needsOnboardingPortal(role: Role, onboardingStatus: OnboardingSt
  * onboarding portal's Welcome page.
  */
 export const OFFER_LETTER_PATH = "/offer-letter";
+export const ATTENDANCE_PATH = "/attendance";
 export const ONBOARDING_WELCOME_PATH = "/onboarding/welcome";
 
 export function landingPathForRole(role: Role, onboardingStatus?: OnboardingStatus | null): string {
   if (needsOnboardingPortal(role, onboardingStatus)) return ONBOARDING_WELCOME_PATH;
   if (isOfferLetterOnlyRole(role)) return OFFER_LETTER_PATH;
+  if (isAttendanceOnlyRole(role)) return ATTENDANCE_PATH;
   return canSeeModule(role, "site-boq") ? "/site-boq" : "/dashboard";
 }

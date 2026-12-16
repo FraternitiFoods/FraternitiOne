@@ -97,3 +97,22 @@ describe("role-access — Site Expense (Admin only for now)", () => {
     }
   });
 });
+
+describe("role-access — Attendance", () => {
+  it("a Site Supervisor sees only Attendance and lands on /attendance", () => {
+    const all: AppModule[] = [
+      "dashboard", "site-tracker", "site-boq", "operations-boq", "store-onboarding", "site-expense", "offer-letter", "attendance",
+    ];
+    expect(all.filter((m) => canSeeModule("SITE_SUPERVISOR", m))).toEqual(["attendance"]);
+    expect(landingPathForRole("SITE_SUPERVISOR")).toBe("/attendance");
+  });
+  it("Attendance is visible to Admin and Site Supervisor only", () => {
+    const roles: Role[] = [
+      "FRANCHISEE", "SALES", "LEGAL", "INTERIORS", "PROJECT_MANAGER", "ACCOUNTS",
+      "HR", "CULINARY", "MARKETING", "OPERATIONS", "MANAGEMENT", "ADMIN", "SITE_SUPERVISOR",
+    ];
+    for (const role of roles) {
+      expect(canSeeModule(role, "attendance"), role).toBe(role === "ADMIN" || role === "SITE_SUPERVISOR");
+    }
+  });
+});

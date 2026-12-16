@@ -19,7 +19,7 @@ export function LoginForm({ next }: { next?: string }) {
       {next && <input type="hidden" name="next" value={next} />}
 
       <div className="space-y-2">
-        <Label htmlFor="identifier">Email or username</Label>
+        <Label htmlFor="identifier">Email, username or mobile number</Label>
         <Input
           id="identifier"
           name="identifier"

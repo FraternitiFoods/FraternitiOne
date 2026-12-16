@@ -1,0 +1,242 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { Prisma } from "@prisma/client";
+import { db } from "@/lib/db";
+import { hashPassword } from "@/lib/auth";
+import { writeAuditEvent } from "@/lib/audit";
+import * as adminStore from "@/lib/attendance/admin-store";
+import { requireUser } from "@/lib/auth";
+import { canUseAttendance, requireAttendanceAdminActor } from "@/lib/attendance/access";
+import { parseGeoInput, parseSettingsInput, parseSupervisorInput } from "@/lib/attendance/input";
+import { supervisorPlaceholderEmail } from "@/lib/attendance/mobile";
+
+export type ActionResult = { ok: true } | { ok: false; error: string };
+
+const fail = (error: string): ActionResult => ({ ok: false, error });
+const GENERIC = "Kuch gadbad hui. Dobara try karo.";
+
+async function guarded(fn: () => Promise<ActionResult>): Promise<ActionResult> {
+  try {
+    return await fn();
+  } catch (e) {
+    // Permission errors carry a plain message; anything else is logged server-side and shown generically.
+    if (e instanceof Error && e.message.startsWith("Aapko")) return fail(e.message);
+    console.error("[attendance]", e);
+    return fail(GENERIC);
+  }
+}
+
+/** Admin standing on the site: save its GPS point + radius (only when GPS accuracy is <= 50 m). */
+export async function saveSiteGeo(raw: unknown): Promise<ActionResult> {
+  return guarded(async () => {
+    const admin = await requireAttendanceAdminActor();
+    const parsed = parseGeoInput(raw);
+    if (!parsed.ok) return fail(parsed.error);
+    const d = parsed.data;
+    const site = await db.site.findUnique({ where: { id: d.siteId }, select: { id: true, name: true } });
+    if (!site) return fail("Ye site nahi mili.");
+    await db.$transaction(async (tx) => {
+      const old = await tx.attSiteGeo.findUnique({ where: { siteId: d.siteId } });
+      await tx.attSiteGeo.upsert({
+        where: { siteId: d.siteId },
+        create: { siteId: d.siteId, lat: d.lat, lng: d.lng, radiusM: d.radiusM, accuracyM: d.accuracyM, setById: admin.id, setByName: admin.name },
+        update: { lat: d.lat, lng: d.lng, radiusM: d.radiusM, accuracyM: d.accuracyM, setById: admin.id, setByName: admin.name, setAt: new Date() },
+      });
+      await writeAuditEvent(tx, {
+        actor: admin,
+        entityType: "AttSiteGeo",
+        entityId: d.siteId,
+        action: old ? "UPDATE" : "CREATE",
+        oldValue: old ? { lat: old.lat, lng: old.lng, radiusM: old.radiusM } : null,
+        newValue: { site: site.name, lat: d.lat, lng: d.lng, radiusM: d.radiusM, accuracyM: d.accuracyM },
+      });
+    });
+    revalidatePath("/attendance/sites");
+    return { ok: true };
+  });
+}
+
+export async function saveAttendanceSettings(raw: unknown): Promise<ActionResult> {
+  return guarded(async () => {
+    const admin = await requireAttendanceAdminActor();
+    const parsed = parseSettingsInput(raw);
+    if (!parsed.ok) return fail(parsed.error);
+    const d = parsed.data;
+    await db.$transaction(async (tx) => {
+      const old = await tx.attSetting.findUnique({ where: { id: "default" } });
+      await tx.attSetting.upsert({ where: { id: "default" }, create: { id: "default", ...d }, update: d });
+      await writeAuditEvent(tx, {
+        actor: admin,
+        entityType: "AttSetting",
+        entityId: "default",
+        action: "UPDATE",
+        oldValue: old ? (JSON.parse(JSON.stringify(old)) as Prisma.InputJsonValue) : null,
+        newValue: d as unknown as Prisma.InputJsonValue,
+      });
+    });
+    revalidatePath("/attendance/settings");
+    return { ok: true };
+  });
+}
+
+/** Admin creates a supervisor: mobile (stored as username) + a password the admin hands over. No email needed. */
+export async function createSupervisor(raw: unknown): Promise<ActionResult> {
+  return guarded(async () => {
+    const admin = await requireAttendanceAdminActor();
+    const parsed = parseSupervisorInput(raw);
+    if (!parsed.ok) return fail(parsed.error);
+    const d = parsed.data;
+    const sites = await db.site.findMany({ where: { id: { in: d.siteIds }, isActive: true }, select: { id: true } });
+    if (sites.length !== d.siteIds.length) return fail("Koi site nahi mili ya band hai. Page refresh karo.");
+    const passwordHash = await hashPassword(d.password);
+    try {
+      await db.$transaction(async (tx) => {
+        const created = await tx.user.create({
+          data: {
+            name: d.name,
+            email: supervisorPlaceholderEmail(d.mobile),
+            username: d.mobile,
+            passwordHash,
+            role: "SITE_SUPERVISOR",
+            attSites: { create: d.siteIds.map((siteId) => ({ siteId })) },
+          },
+        });
+        await writeAuditEvent(tx, {
+          actor: admin,
+          entityType: "User",
+          entityId: created.id,
+          action: "CREATE",
+          newValue: { name: created.name, mobile: d.mobile, role: created.role, siteIds: d.siteIds },
+          reference: "Created via Attendance > Supervisors",
+        });
+      });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return fail("Is mobile number ka supervisor pehle se hai.");
+      throw e;
+    }
+    revalidatePath("/attendance/supervisors");
+    return { ok: true };
+  });
+}
+
+/** Every supervisor action below only ever touches a SITE_SUPERVISOR row, never another kind of user. */
+async function supervisorOrNull(userId: string) {
+  return db.user.findFirst({ where: { id: userId, role: "SITE_SUPERVISOR" }, select: { id: true, name: true, isActive: true } });
+}
+
+export async function setSupervisorSites(userId: string, siteIds: string[]): Promise<ActionResult> {
+  return guarded(async () => {
+    const admin = await requireAttendanceAdminActor();
+    const ids = [...new Set(siteIds)];
+    if (ids.length === 0) return fail("Kam se kam ek site chuno.");
+    const sup = await supervisorOrNull(userId);
+    if (!sup) return fail("Supervisor nahi mila.");
+    const sites = await db.site.findMany({ where: { id: { in: ids }, isActive: true }, select: { id: true } });
+    if (sites.length !== ids.length) return fail("Koi site nahi mili ya band hai. Page refresh karo.");
+    await db.$transaction(async (tx) => {
+      const before = await tx.attSupervisorSite.findMany({ where: { userId }, select: { siteId: true } });
+      await tx.attSupervisorSite.deleteMany({ where: { userId, siteId: { notIn: ids } } });
+      await tx.attSupervisorSite.createMany({ data: ids.map((siteId) => ({ userId, siteId })), skipDuplicates: true });
+      await writeAuditEvent(tx, {
+        actor: admin,
+        entityType: "AttSupervisorSite",
+        entityId: userId,
+        action: "UPDATE",
+        oldValue: { siteIds: before.map((b) => b.siteId) },
+        newValue: { siteIds: ids },
+      });
+    });
+    revalidatePath("/attendance/supervisors");
+    return { ok: true };
+  });
+}
+
+export async function setSupervisorActive(userId: string, active: boolean): Promise<ActionResult> {
+  return guarded(async () => {
+    const admin = await requireAttendanceAdminActor();
+    const sup = await supervisorOrNull(userId);
+    if (!sup) return fail("Supervisor nahi mila.");
+    await db.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: userId }, data: { isActive: active } });
+      // Deactivating must also end any live login right away (history stays).
+      if (!active) await tx.session.deleteMany({ where: { userId } });
+      await writeAuditEvent(tx, {
+        actor: admin,
+        entityType: "User",
+        entityId: userId,
+        action: "UPDATE",
+        oldValue: { isActive: sup.isActive },
+        newValue: { isActive: active },
+        reference: "Attendance > Supervisors",
+      });
+    });
+    revalidatePath("/attendance/supervisors");
+    return { ok: true };
+  });
+}
+
+export async function resetSupervisorPassword(userId: string, password: string): Promise<ActionResult> {
+  return guarded(async () => {
+    const admin = await requireAttendanceAdminActor();
+    if (typeof password !== "string" || password.length < 8) return fail("Password kam se kam 8 akshar ka rakho.");
+    const sup = await supervisorOrNull(userId);
+    if (!sup) return fail("Supervisor nahi mila.");
+    const passwordHash = await hashPassword(password);
+    await db.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: userId }, data: { passwordHash, loginFailedAttempts: 0, loginLockedUntil: null } });
+      await tx.session.deleteMany({ where: { userId } });
+      await writeAuditEvent(tx, {
+        actor: admin,
+        entityType: "User",
+        entityId: userId,
+        action: "UPDATE",
+        reference: "Supervisor password reset (value not logged)",
+      });
+    });
+    revalidatePath("/attendance/supervisors");
+    return { ok: true };
+  });
+}
+
+/** First-use consent (docs/attendance-plan.md section 11): the acceptance time is kept in the audit log. */
+export async function acceptAttendanceConsent(): Promise<ActionResult> {
+  return guarded(async () => {
+    const user = await requireUser();
+    if (!canUseAttendance(user)) return fail("Aapko ye karne ki permission nahi hai.");
+    await writeAuditEvent(db, {
+      actor: user,
+      entityType: "AttConsent",
+      entityId: user.id,
+      action: "CREATE",
+      newValue: { accepted: "camera+location only at Check In / Presence / Check Out taps" },
+    });
+    return { ok: true };
+  });
+}
+
+// ---- Review, manual entry, phone reset (logic + rules in lib/attendance/admin-store.ts) ----
+async function adminRun(fn: (admin: Awaited<ReturnType<typeof requireAttendanceAdminActor>>) => Promise<ActionResult>): Promise<ActionResult> {
+  const result = await guarded(async () => fn(await requireAttendanceAdminActor()));
+  if (result.ok) revalidatePath("/attendance", "layout");
+  return result;
+}
+
+export async function approveDayAction(dayId: string): Promise<ActionResult> {
+  return adminRun((a) => adminStore.approveDay(a, dayId));
+}
+export async function rejectDayAction(dayId: string, reason: string): Promise<ActionResult> {
+  return adminRun((a) => adminStore.rejectDay(a, dayId, reason));
+}
+export async function manualEntryAction(input: adminStore.ManualInput): Promise<ActionResult> {
+  return adminRun((a) => adminStore.manualEntry(a, input));
+}
+export async function resetPhoneAction(userId: string): Promise<ActionResult> {
+  return adminRun((a) => adminStore.resetPhone(a, userId));
+}
+export async function addHolidayAction(dateKey: string, label: string): Promise<ActionResult> {
+  return adminRun((a) => adminStore.addHoliday(a, dateKey, label));
+}
+export async function removeHolidayAction(dateKey: string): Promise<ActionResult> {
+  return adminRun((a) => adminStore.removeHoliday(a, dateKey));
+}

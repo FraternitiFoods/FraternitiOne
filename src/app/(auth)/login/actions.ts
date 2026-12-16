@@ -7,6 +7,9 @@ import { verifyPassword, requireUser } from "@/lib/auth";
 import { createSession, deleteSession } from "@/lib/session";
 import { writeAuditEvent } from "@/lib/audit";
 import { isExternalRole, landingPathForRole } from "@/lib/role-access";
+import { normalizeMobile } from "@/lib/attendance/mobile";
+import { createRateLimiter } from "@/lib/onboarding/chat-rate-limit";
+import { headers } from "next/headers";
 
 const LoginSchema = z.object({
   identifier: z.string().trim().toLowerCase().min(1, { message: "Enter your email or username." }),
@@ -20,6 +23,9 @@ export type LoginState = { error?: string } | undefined;
 // mobile PIN pattern already shipped (plan.md section 16) — 5 consecutive
 // wrong attempts locks the account for 15 minutes, resetting on a correct
 // login. Step 0 confirmed no such lockout existed before this section.
+// Per-IP cap on top of the per-account lockout. Generous on purpose: supervisors on one mobile carrier can share an IP.
+// Best effort per server instance (in-memory), the per-account lockout below is the hard limit.
+const ipLimiter = createRateLimiter(60, 15 * 60 * 1000);
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
 
@@ -39,8 +45,15 @@ export async function login(
 
   const { identifier, password, next } = parsed.data;
 
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  if (!ipLimiter.check(ip)) return { error: "Bahut zyada koshish. Thodi der baad dobara try karo. / Too many attempts, try again later." };
+
   await ensureDbAwake();
-  const user = await db.user.findFirst({ where: { OR: [{ email: identifier }, { username: identifier }] } });
+  // A supervisor types their mobile any way they like ("+91 98765 43210"); it is stored as a 10-digit username.
+  const mobile = normalizeMobile(identifier);
+  const user = await db.user.findFirst({
+    where: { OR: [{ email: identifier }, { username: identifier }, ...(mobile ? [{ username: mobile }] : [])] },
+  });
 
   if (user && user.loginLockedUntil && user.loginLockedUntil > new Date()) {
     return {
