@@ -1254,3 +1254,8 @@ Against the *real* prod DB: connected fine (confirming the quota error really wa
 - **Verified:** `typecheck`, `lint` (0 errors), `test` 649/649 (new `maps-link.test.ts`, manual-geo cases), `build` OK; the built `routes-manifest.json` carries the new header. A `next start` try on port 3055 failed only because local `.env` has no production-grade `SESSION_SECRET`; I killed it (port 3055 free again).
 - **Not verified:** no browser pass: the prompt itself, a real Google Maps short link fetch, saving a pasted point. Not pushed.
 - **Needs a human:** after deploy, hard-refresh Sites page; if Chrome still shows no prompt, the site was blocked earlier: lock icon > Site settings > Location > Ask/Allow (also Windows Settings > Privacy > Location must be ON for the laptop).
+
+### 2026-12-16 - Offer letter: two more "Reporting to" options
+- **Changed:** added `CORPORATE F&B MANAGER` and `HR MANAGER` to `REPORTING_OPTIONS` in `src/lib/offer-letter/format.ts`.
+- **Verified:** `typecheck`, `lint`, `test` (see result in chat).
+- **Not verified:** no browser pass. Check the dropdown in the offer letter form.
