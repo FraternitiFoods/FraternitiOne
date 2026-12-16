@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { saveSiteGeo } from "../actions";
+import { resolveMapsLinkAction, saveSiteGeo, saveSiteGeoManual } from "../actions";
 
 type Geo = { lat: number; lng: number; radiusM: number; setByName: string; setAt: string };
 type Fix = { lat: number; lng: number; accuracyM: number };
@@ -18,6 +18,8 @@ export function SiteGeoRow({ siteId, siteName, geo, defaultRadiusM }: { siteId: 
   const [fix, setFix] = useState<Fix | null>(null);
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [link, setLink] = useState("");
+  const [pasted, setPasted] = useState<{ lat: number; lng: number } | null>(null);
 
   function locate() {
     setError(null);
@@ -44,6 +46,29 @@ export function SiteGeoRow({ siteId, siteName, geo, defaultRadiusM }: { siteId: 
       if (!r.ok) return setError(r.error);
       toast.success(`${siteName}: location save ho gayi.`);
       setFix(null);
+      router.refresh();
+    });
+  }
+
+  function checkLink() {
+    setError(null);
+    setPasted(null);
+    startTransition(async () => {
+      const r = await resolveMapsLinkAction(link);
+      if (!r.ok) return setError(r.error);
+      setPasted({ lat: r.lat, lng: r.lng });
+    });
+  }
+
+  function savePasted() {
+    if (!pasted) return;
+    setError(null);
+    startTransition(async () => {
+      const r = await saveSiteGeoManual({ siteId, ...pasted, radiusM: radius });
+      if (!r.ok) return setError(r.error);
+      toast.success(`${siteName}: location save ho gayi.`);
+      setPasted(null);
+      setLink("");
       router.refresh();
     });
   }
@@ -77,6 +102,20 @@ export function SiteGeoRow({ siteId, siteName, geo, defaultRadiusM }: { siteId: 
           </Button>
         )}
       </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="min-w-0 flex-1 basis-64 text-xs text-muted-foreground">
+          Ya Google Maps link / &quot;lat, lng&quot; paste karo
+          <Input value={link} onChange={(e) => { setLink(e.target.value); setPasted(null); }} placeholder="https://maps.app.goo.gl/... ya 22.7196, 75.8577" className="mt-0.5" />
+        </label>
+        <Button type="button" variant="outline" onClick={checkLink} disabled={pending || link.trim() === ""}>Link check karo</Button>
+      </div>
+      {pasted && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 p-2 text-sm">
+          <span>{pasted.lat.toFixed(5)}, {pasted.lng.toFixed(5)}</span>
+          <a href={`https://www.google.com/maps?q=${pasted.lat},${pasted.lng}`} target="_blank" rel="noopener noreferrer" className="text-primary underline">Maps mein dekho</a>
+          <Button type="button" size="sm" onClick={savePasted} disabled={pending}>{pending ? "Saving..." : "Yahi location save karo"}</Button>
+        </div>
+      )}
       {error && (
         <p className="text-sm text-destructive" role="alert">
           {error}

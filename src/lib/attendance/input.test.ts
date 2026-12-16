@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseGeoInput, parseSettingsInput, parseSupervisorInput } from "./input";
+import { parseGeoInput, parseManualGeoInput, parseSettingsInput, parseSupervisorInput } from "./input";
 
 const geo = { siteId: "s1", lat: "26.8467", lng: "80.9462", accuracyM: "12.4", radiusM: "200" };
 
@@ -49,5 +49,17 @@ describe("parseSupervisorInput", () => {
     expect(parseSupervisorInput({ ...base, mobile: "123" }).ok).toBe(false);
     expect(parseSupervisorInput({ ...base, password: "short" }).ok).toBe(false);
     expect(parseSupervisorInput({ ...base, siteIds: [] }).ok).toBe(false);
+  });
+});
+
+describe("parseManualGeoInput", () => {
+  it("accepts a pasted point without any GPS accuracy", () => {
+    const r = parseManualGeoInput({ siteId: "s1", lat: 22.7196, lng: 75.8577, radiusM: "200" });
+    expect(r.ok && r.data.radiusM).toBe(200);
+  });
+  it("still checks range, radius and (0,0)", () => {
+    expect(parseManualGeoInput({ siteId: "s1", lat: 95, lng: 75, radiusM: 200 }).ok).toBe(false);
+    expect(parseManualGeoInput({ siteId: "s1", lat: 22, lng: 75, radiusM: 50 }).ok).toBe(false);
+    expect(parseManualGeoInput({ siteId: "s1", lat: 0, lng: 0, radiusM: 200 }).ok).toBe(false);
   });
 });

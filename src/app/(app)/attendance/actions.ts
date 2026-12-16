@@ -8,7 +8,8 @@ import { writeAuditEvent } from "@/lib/audit";
 import * as adminStore from "@/lib/attendance/admin-store";
 import { requireUser } from "@/lib/auth";
 import { canUseAttendance, requireAttendanceAdminActor } from "@/lib/attendance/access";
-import { parseGeoInput, parseSettingsInput, parseSupervisorInput } from "@/lib/attendance/input";
+import { parseGeoInput, parseManualGeoInput, parseSettingsInput, parseSupervisorInput } from "@/lib/attendance/input";
+import { resolveMapsLink } from "@/lib/attendance/maps-link";
 import { supervisorPlaceholderEmail } from "@/lib/attendance/mobile";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
@@ -27,33 +28,63 @@ async function guarded(fn: () => Promise<ActionResult>): Promise<ActionResult> {
   }
 }
 
+type GeoData = { siteId: string; lat: number; lng: number; radiusM: number; accuracyM: number | null };
+
+async function persistGeo(admin: Awaited<ReturnType<typeof requireAttendanceAdminActor>>, d: GeoData, source: string): Promise<ActionResult> {
+  const site = await db.site.findUnique({ where: { id: d.siteId }, select: { id: true, name: true } });
+  if (!site) return fail("Ye site nahi mili.");
+  await db.$transaction(async (tx) => {
+    const old = await tx.attSiteGeo.findUnique({ where: { siteId: d.siteId } });
+    await tx.attSiteGeo.upsert({
+      where: { siteId: d.siteId },
+      create: { siteId: d.siteId, lat: d.lat, lng: d.lng, radiusM: d.radiusM, accuracyM: d.accuracyM, setById: admin.id, setByName: admin.name },
+      update: { lat: d.lat, lng: d.lng, radiusM: d.radiusM, accuracyM: d.accuracyM, setById: admin.id, setByName: admin.name, setAt: new Date() },
+    });
+    await writeAuditEvent(tx, {
+      actor: admin,
+      entityType: "AttSiteGeo",
+      entityId: d.siteId,
+      action: old ? "UPDATE" : "CREATE",
+      oldValue: old ? { lat: old.lat, lng: old.lng, radiusM: old.radiusM } : null,
+      newValue: { site: site.name, lat: d.lat, lng: d.lng, radiusM: d.radiusM, accuracyM: d.accuracyM },
+      reference: source,
+    });
+  });
+  revalidatePath("/attendance/sites");
+  return { ok: true };
+}
+
 /** Admin standing on the site: save its GPS point + radius (only when GPS accuracy is <= 50 m). */
 export async function saveSiteGeo(raw: unknown): Promise<ActionResult> {
   return guarded(async () => {
     const admin = await requireAttendanceAdminActor();
     const parsed = parseGeoInput(raw);
     if (!parsed.ok) return fail(parsed.error);
-    const d = parsed.data;
-    const site = await db.site.findUnique({ where: { id: d.siteId }, select: { id: true, name: true } });
-    if (!site) return fail("Ye site nahi mili.");
-    await db.$transaction(async (tx) => {
-      const old = await tx.attSiteGeo.findUnique({ where: { siteId: d.siteId } });
-      await tx.attSiteGeo.upsert({
-        where: { siteId: d.siteId },
-        create: { siteId: d.siteId, lat: d.lat, lng: d.lng, radiusM: d.radiusM, accuracyM: d.accuracyM, setById: admin.id, setByName: admin.name },
-        update: { lat: d.lat, lng: d.lng, radiusM: d.radiusM, accuracyM: d.accuracyM, setById: admin.id, setByName: admin.name, setAt: new Date() },
-      });
-      await writeAuditEvent(tx, {
-        actor: admin,
-        entityType: "AttSiteGeo",
-        entityId: d.siteId,
-        action: old ? "UPDATE" : "CREATE",
-        oldValue: old ? { lat: old.lat, lng: old.lng, radiusM: old.radiusM } : null,
-        newValue: { site: site.name, lat: d.lat, lng: d.lng, radiusM: d.radiusM, accuracyM: d.accuracyM },
-      });
-    });
-    revalidatePath("/attendance/sites");
-    return { ok: true };
+    return persistGeo(admin, parsed.data, "Set with Use current location");
+  });
+}
+
+/** Step 1 of "paste a Google Maps link": turn the text into a point, nothing is saved yet. */
+export async function resolveMapsLinkAction(text: string): Promise<{ ok: true; lat: number; lng: number } | { ok: false; error: string }> {
+  try {
+    await requireAttendanceAdminActor();
+    if (typeof text !== "string" || text.length > 2000) return { ok: false, error: "Link bahut lamba hai." };
+    const point = await resolveMapsLink(text);
+    return point ? { ok: true, ...point } : { ok: false, error: "Is link se location nahi mili. Google Maps mein jagah kholo, Share > Copy link karke paste karo, ya \"22.7196, 75.8577\" likho." };
+  } catch (e) {
+    if (e instanceof Error && e.message.startsWith("Aapko")) return { ok: false, error: e.message };
+    console.error("[attendance]", e);
+    return { ok: false, error: GENERIC };
+  }
+}
+
+/** Step 2: Admin confirmed the previewed point. No GPS reading exists, so accuracy stays empty and the audit log says where it came from. */
+export async function saveSiteGeoManual(raw: unknown): Promise<ActionResult> {
+  return guarded(async () => {
+    const admin = await requireAttendanceAdminActor();
+    const parsed = parseManualGeoInput(raw);
+    if (!parsed.ok) return fail(parsed.error);
+    return persistGeo(admin, { ...parsed.data, accuracyM: null }, "Set from pasted Google Maps link / coordinates");
   });
 }
 

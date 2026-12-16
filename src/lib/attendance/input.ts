@@ -34,6 +34,16 @@ export function parseGeoInput(raw: unknown): { ok: true; data: GeoInput } | { ok
   return { ok: true, data: d };
 }
 
+const ManualGeoSchema = GeoSchema.omit({ accuracyM: true });
+
+/** Point typed or pasted by an Admin (Google Maps link): same checks as GPS, minus the accuracy rule (there is no GPS reading). */
+export function parseManualGeoInput(raw: unknown): { ok: true; data: Omit<GeoInput, "accuracyM"> } | { ok: false; error: string } {
+  const parsed = ManualGeoSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Galat input." };
+  if (parsed.data.lat === 0 && parsed.data.lng === 0) return { ok: false, error: "Location sahi nahi hai." };
+  return { ok: true, data: parsed.data };
+}
+
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 

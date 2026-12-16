@@ -16,7 +16,9 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+          // camera + geolocation are allowed for this site's own pages only (Attendance selfie + GPS, never embedded/third-party);
+          // with "()" the browser blocks them silently and never even shows the permission prompt.
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(self)" },
           // HSTS only makes sense once the app is actually served over
           // HTTPS (true on Vercel/production, never true for local dev) —
           // preload is left off since that commits the whole domain (and
