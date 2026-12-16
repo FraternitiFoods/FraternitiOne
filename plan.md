@@ -1259,3 +1259,7 @@ Against the *real* prod DB: connected fine (confirming the quota error really wa
 - **Changed:** added `CORPORATE F&B MANAGER` and `HR MANAGER` to `REPORTING_OPTIONS` in `src/lib/offer-letter/format.ts`.
 - **Verified:** `typecheck`, `lint`, `test` (see result in chat).
 - **Not verified:** no browser pass. Check the dropdown in the offer letter form.
+
+### 2026-12-16 - Offer letter: "Reporting to" follows selection order
+- **Changed:** `cleanReportingTo` (`src/lib/offer-letter/format.ts`) no longer re-sorts into option order; it keeps the order the designations were selected (drops unknown/duplicate values). Tests updated.
+- **Verified:** `typecheck`, `lint`, `test` (see chat). **Not verified:** no browser pass; assumes the multi-select returns values in click order (check in browser). Old saved letters keep whatever order they were stored in (previously option order).

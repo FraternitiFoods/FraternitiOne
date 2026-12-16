@@ -93,12 +93,13 @@ export function splitOrdinals(text: string): TextPart[] {
   return parts;
 }
 
-/** The only choices for "Reporting to", in the order they appear in the letter. */
+/** The only choices for "Reporting to". The letter lists them in the order they were selected. */
 export const REPORTING_OPTIONS = ["RESTAURANT GENERAL MANAGER", "RESTAURANT MANAGER", "CORPORATE CHEF", "CULINARY DIRECTOR", "CORPORATE F&B MANAGER", "HR MANAGER"] as const;
 
-/** Keeps only known designations, in option order, no duplicates. */
+/** Keeps only known designations, in the order they were selected, no duplicates. */
 export function cleanReportingTo(list: readonly string[]): string[] {
-  return REPORTING_OPTIONS.filter((o) => list.includes(o));
+  const known: readonly string[] = REPORTING_OPTIONS;
+  return list.filter((o, i) => known.includes(o) && list.indexOf(o) === i);
 }
 
 const REPORTING_TAIL = "guiding and supporting you and your team in each step and when required.";

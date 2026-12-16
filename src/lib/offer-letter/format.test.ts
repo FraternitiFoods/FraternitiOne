@@ -75,7 +75,7 @@ describe("reportingLineText", () => {
     expect(reportingLineText(["CORPORATE CHEF"], "CHEF")).toContain("reporting to CORPORATE CHEF, who will be guiding");
     expect(reportingLineText(["RESTAURANT MANAGER", "CORPORATE CHEF"], "OTHER")).toContain("to RESTAURANT MANAGER and CORPORATE CHEF, who will both be guiding");
     expect(reportingLineText(["CORPORATE CHEF", "RESTAURANT GENERAL MANAGER", "RESTAURANT MANAGER"], "OTHER")).toContain(
-      "to RESTAURANT GENERAL MANAGER, RESTAURANT MANAGER and CORPORATE CHEF, who will all be guiding",
+      "to CORPORATE CHEF, RESTAURANT GENERAL MANAGER and RESTAURANT MANAGER, who will all be guiding",
     );
   });
   it("old letters (empty list) keep the old Chef/Other wording", () => {

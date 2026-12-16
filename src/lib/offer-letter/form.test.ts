@@ -21,7 +21,7 @@ describe("reportingTo", () => {
     expect(validateForm({ ...VALID, reportingTo: [] }).reportingTo).toBeDefined();
   });
   it("keeps only known designations, in option order", () => {
-    expect(toLetterData({ ...VALID, reportingTo: ["CORPORATE CHEF", "bogus", "RESTAURANT GENERAL MANAGER"] }).reportingTo).toEqual(["RESTAURANT GENERAL MANAGER", "CORPORATE CHEF"]);
+    expect(toLetterData({ ...VALID, reportingTo: ["CORPORATE CHEF", "bogus", "RESTAURANT GENERAL MANAGER"] }).reportingTo).toEqual(["CORPORATE CHEF", "RESTAURANT GENERAL MANAGER"]);
   });
 });
 
