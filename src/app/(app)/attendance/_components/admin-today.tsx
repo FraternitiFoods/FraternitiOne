@@ -32,7 +32,7 @@ export async function AdminToday({ params }: { params: Params }) {
     <div className="space-y-4">
       {totalSites - withGeo > 0 && (
         <Link href="/attendance/sites" className="block rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
-          {totalSites - withGeo} site(s) ka GPS point set nahi hai. Wahan ki attendance par &quot;Site location not set&quot; flag lagega. Sites page kholo.
+          {totalSites - withGeo} site(s) have no GPS point. Attendance there gets the &quot;Site location not set&quot; flag. Open the Sites page.
         </Link>
       )}
 
@@ -66,7 +66,7 @@ export async function AdminToday({ params }: { params: Params }) {
 
       {notYet.length > 0 && (
         <div className="rounded-xl border bg-card p-4">
-          <h2 className="mb-2 text-sm font-medium">Check in nahi kiya ({notYet.length})</h2>
+          <h2 className="mb-2 text-sm font-medium">Not checked in ({notYet.length})</h2>
           <ul className="flex flex-wrap gap-2 text-sm">
             {notYet.map((s) => <li key={s.id} className="rounded-full bg-muted px-3 py-1">{s.name} <span className="text-xs text-muted-foreground">· {s.sites.join(", ")}</span></li>)}
           </ul>

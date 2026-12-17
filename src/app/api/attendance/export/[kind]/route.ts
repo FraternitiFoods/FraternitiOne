@@ -18,7 +18,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ kind: string }>
   const url = new URL(req.url);
   const month = url.searchParams.get("month");
   const siteId = url.searchParams.get("site") || undefined;
-  if (!isMonthKey(month)) return new NextResponse("month=YYYY-MM chahiye", { status: 400 });
+  if (!isMonthKey(month)) return new NextResponse("month=YYYY-MM is required", { status: 400 });
   await ensureDbAwake();
 
   let csv: string;
@@ -29,9 +29,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ kind: string }>
       grid.rows.map((r) => [r.name, r.sites, ...r.codes, r.totals.presentDays, r.totals.late, r.totals.absent, r.totals.toReview]),
     );
   } else if (kind === "workers") {
-    if (!siteId) return new NextResponse("site chahiye", { status: 400 });
+    if (!siteId) return new NextResponse("site is required", { status: 400 });
     const report = await getWorkersReport(month, siteId);
-    if (!report) return new NextResponse("Site nahi mili", { status: 404 });
+    if (!report) return new NextResponse("Site not found", { status: 404 });
     csv = buildCsv(["Worker", "Trade", "Contractor", "Present", "Half", "Absent", "Days"], report.perWorker.map((w) => [w.name, w.trade, w.contractor, w.present, w.half, w.absent, w.days]));
   } else {
     return new NextResponse("Not found", { status: 404 });

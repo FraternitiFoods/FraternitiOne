@@ -17,7 +17,7 @@ export default async function AttendanceSupervisorsPage() {
     <div className="space-y-5">
       <AddSupervisorForm sites={sites} />
       {supervisors.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Abhi koi supervisor nahi hai.</p>
+        <p className="text-sm text-muted-foreground">No supervisors yet.</p>
       ) : (
         <ul className="divide-y rounded-xl border bg-card">
           {supervisors.map((s) => (

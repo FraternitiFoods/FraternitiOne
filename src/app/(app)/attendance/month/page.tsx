@@ -32,7 +32,7 @@ export default async function AttendanceMonthPage({ searchParams }: { searchPara
       </form>
 
       {grid.rows.length === 0 ? (
-        <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">Is mahine koi supervisor nahi.</p>
+        <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">No supervisors this month.</p>
       ) : (
         <div className="overflow-x-auto rounded-xl border bg-card">
           <table className="text-xs">

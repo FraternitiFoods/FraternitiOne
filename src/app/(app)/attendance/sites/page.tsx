@@ -14,8 +14,8 @@ export default async function AttendanceSitesPage() {
     <div className="space-y-3">
       {missing > 0 && (
         <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
-          {missing} site(s) ka GPS point set nahi hai. Jab tak set nahi hoga, wahan ki attendance par &quot;Site location not set&quot; flag lagega.
-          Site par khade hokar &quot;Use current location&quot; dabao.
+          {missing} site(s) have no GPS point. Until one is set, attendance there gets the &quot;Site location not set&quot; flag.
+          Stand on the site and press &quot;Use current location&quot;.
         </p>
       )}
       <ul className="divide-y rounded-xl border bg-card">

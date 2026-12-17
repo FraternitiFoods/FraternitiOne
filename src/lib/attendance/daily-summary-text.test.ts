@@ -6,7 +6,7 @@ const row = (over: Partial<{ userName: string; siteName: string; late: boolean; 
 describe("buildSummary", () => {
   it("says all clear when nobody is flagged or missing", () => {
     const s = buildSummary({ dateKey: "2026-12-16", rows: [row()], notYet: [], offDay: false });
-    expect(s.subject).toContain("sab theek");
+    expect(s.subject).toContain("all clear");
     expect(s.text).toContain("Checked in: 1 | Not checked in: 0 | Late: 0 | Flagged: 0");
   });
 

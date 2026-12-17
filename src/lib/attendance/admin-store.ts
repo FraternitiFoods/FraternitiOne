@@ -9,12 +9,12 @@ export type Result = { ok: true } | { ok: false; error: string };
 const fail = (error: string): Result => ({ ok: false, error });
 type Actor = Pick<CurrentUser, "id" | "name" | "email" | "role">;
 const isAdmin = (a: Actor) => a.role === "ADMIN";
-const NOT_ADMIN = "Aapko ye karne ki permission nahi hai.";
+const NOT_ADMIN = "You do not have permission to do this.";
 
 export async function approveDay(actor: Actor, dayId: string, now: Date = new Date()): Promise<Result> {
   if (!isAdmin(actor)) return fail(NOT_ADMIN);
   const day = await db.attDay.findUnique({ where: { id: dayId } });
-  if (!day) return fail("Ye din nahi mila.");
+  if (!day) return fail("Day not found.");
   await db.attDay.update({ where: { id: dayId }, data: { reviewStatus: "OK", reviewedById: actor.id, reviewedBy: actor.name, reviewedAt: now, reviewReason: null } });
   await writeAuditEvent(db, { actor, entityType: "AttDay", entityId: dayId, action: "UPDATE", oldValue: { reviewStatus: day.reviewStatus }, newValue: { reviewStatus: "OK" }, reference: "Review: approved" });
   return { ok: true };
@@ -23,9 +23,9 @@ export async function approveDay(actor: Actor, dayId: string, now: Date = new Da
 export async function rejectDay(actor: Actor, dayId: string, reason: string, now: Date = new Date()): Promise<Result> {
   if (!isAdmin(actor)) return fail(NOT_ADMIN);
   const why = typeof reason === "string" ? reason.trim() : "";
-  if (why.length < 3) return fail("Reject karne ka karan likho.");
+  if (why.length < 3) return fail("Enter a reason for rejecting (at least 3 characters).");
   const day = await db.attDay.findUnique({ where: { id: dayId } });
-  if (!day) return fail("Ye din nahi mila.");
+  if (!day) return fail("Day not found.");
   await db.attDay.update({ where: { id: dayId }, data: { reviewStatus: "REJECTED", reviewedById: actor.id, reviewedBy: actor.name, reviewedAt: now, reviewReason: why.slice(0, 300) } });
   await writeAuditEvent(db, { actor, entityType: "AttDay", entityId: dayId, action: "UPDATE", oldValue: { reviewStatus: day.reviewStatus }, newValue: { reviewStatus: "REJECTED", reason: why }, reference: "Review: rejected" });
   return { ok: true };
@@ -37,18 +37,18 @@ export type ManualInput = { userId: string; siteId: string; dateKey: string; che
 export async function manualEntry(actor: Actor, input: ManualInput, now: Date = new Date()): Promise<Result> {
   if (!isAdmin(actor)) return fail(NOT_ADMIN);
   const reason = (input.reason ?? "").trim();
-  if (reason.length < 3) return fail("Manual entry ka karan likho.");
-  if (!isValidDateKey(input.dateKey)) return fail("Date sahi nahi hai.");
-  if (input.dateKey > istDateKey(now)) return fail("Aage ki date ki entry nahi ho sakti.");
-  if (!parseClock(input.checkIn) || !parseClock(input.checkOut)) return fail("Time HH:MM mein likho (jaise 09:30).");
+  if (reason.length < 3) return fail("Enter a reason for the manual entry (at least 3 characters).");
+  if (!isValidDateKey(input.dateKey)) return fail("Date is not valid.");
+  if (input.dateKey > istDateKey(now)) return fail("You cannot make an entry for a future date.");
+  if (!parseClock(input.checkIn) || !parseClock(input.checkOut)) return fail("Enter the time as HH:MM (for example 09:30).");
   const checkInAt = new Date(`${input.dateKey}T${input.checkIn}:00+05:30`);
   const checkOutAt = new Date(`${input.dateKey}T${input.checkOut}:00+05:30`);
-  if (checkOutAt <= checkInAt) return fail("Check out, check in ke baad hona chahiye.");
+  if (checkOutAt <= checkInAt) return fail("Check out must be after check in.");
 
   const user = await db.user.findFirst({ where: { id: input.userId, role: "SITE_SUPERVISOR" }, select: { id: true } });
-  if (!user) return fail("Supervisor nahi mila.");
+  if (!user) return fail("Supervisor not found.");
   const assigned = await db.attSupervisorSite.findUnique({ where: { userId_siteId: { userId: input.userId, siteId: input.siteId } }, select: { siteId: true } });
-  if (!assigned) return fail("Ye site is supervisor ko assign nahi hai.");
+  if (!assigned) return fail("This site is not assigned to this supervisor.");
 
   const settings = await db.attSetting.upsert({ where: { id: "default" }, create: { id: "default" }, update: {} });
   const date = dbDateOf(input.dateKey);
@@ -84,7 +84,7 @@ export async function manualEntry(actor: Actor, input: ManualInput, now: Date = 
 export async function resetPhone(actor: Actor, userId: string): Promise<Result> {
   if (!isAdmin(actor)) return fail(NOT_ADMIN);
   const user = await db.user.findFirst({ where: { id: userId, role: "SITE_SUPERVISOR" }, select: { id: true, deviceBoundAt: true } });
-  if (!user) return fail("Supervisor nahi mila.");
+  if (!user) return fail("Supervisor not found.");
   await db.user.update({ where: { id: userId }, data: { deviceId: null, deviceBoundAt: null } });
   await writeAuditEvent(db, { actor, entityType: "User", entityId: userId, action: "UPDATE", oldValue: { phoneRegistered: !!user.deviceBoundAt }, newValue: { phoneRegistered: false }, reference: "Attendance: phone reset" });
   return { ok: true };
@@ -96,8 +96,8 @@ const validDateKey = isValidDateKey;
 export async function addHoliday(actor: Actor, dateKey: string, label: string): Promise<Result> {
   if (!isAdmin(actor)) return fail(NOT_ADMIN);
   const name = (label ?? "").trim();
-  if (!validDateKey(dateKey)) return fail("Date sahi nahi hai.");
-  if (name.length < 1 || name.length > 60) return fail("Holiday ka naam likho (60 akshar tak).");
+  if (!validDateKey(dateKey)) return fail("Date is not valid.");
+  if (name.length < 1 || name.length > 60) return fail("Enter a holiday name (up to 60 characters).");
   const date = dbDateOf(dateKey);
   const old = await db.attHoliday.findUnique({ where: { date } });
   await db.attHoliday.upsert({ where: { date }, create: { date, label: name }, update: { label: name } });
@@ -107,9 +107,9 @@ export async function addHoliday(actor: Actor, dateKey: string, label: string): 
 
 export async function removeHoliday(actor: Actor, dateKey: string): Promise<Result> {
   if (!isAdmin(actor)) return fail(NOT_ADMIN);
-  if (!validDateKey(dateKey)) return fail("Date sahi nahi hai.");
+  if (!validDateKey(dateKey)) return fail("Date is not valid.");
   const old = await db.attHoliday.findUnique({ where: { date: dbDateOf(dateKey) } });
-  if (!old) return fail("Ye holiday nahi mila.");
+  if (!old) return fail("Holiday not found.");
   await db.attHoliday.delete({ where: { date: old.date } });
   await writeAuditEvent(db, { actor, entityType: "AttHoliday", entityId: dateKey, action: "DELETE", oldValue: { label: old.label } });
   return { ok: true };

@@ -25,19 +25,19 @@ type Values = {
 };
 
 const NUMBERS: { key: keyof Values; label: string }[] = [
-  { key: "lateAfterMinutes", label: "Late maane (shift start ke baad, minutes)" },
-  { key: "halfDayMinHours", label: "Half day ke kam se kam ghante" },
-  { key: "fullDayMinHours", label: "Full day ke kam se kam ghante" },
-  { key: "radiusDefaultM", label: "Site radius default (meter, 100-500)" },
-  { key: "weakGpsAccuracyM", label: "Weak GPS maane (accuracy meter se zyada)" },
-  { key: "photoRetentionDays", label: "Photos kitne din rakhein" },
+  { key: "lateAfterMinutes", label: "Count as late after (minutes past shift start)" },
+  { key: "halfDayMinHours", label: "Minimum hours for a half day" },
+  { key: "fullDayMinHours", label: "Minimum hours for a full day" },
+  { key: "radiusDefaultM", label: "Default site radius (metres, 100-500)" },
+  { key: "weakGpsAccuracyM", label: "Weak GPS when accuracy is worse than (metres)" },
+  { key: "photoRetentionDays", label: "Keep photos for (days)" },
 ];
 
 const SWITCHES: { key: keyof Values; label: string }[] = [
-  { key: "selfieRequired", label: "Selfie zaroori" },
-  { key: "deviceLock", label: "Ek supervisor = ek phone (device lock)" },
-  { key: "allowWithoutLocation", label: "Location ke bina save karne do (flag ke saath)" },
-  { key: "adminCanMark", label: "Admin bhi test ke liye attendance laga sake" },
+  { key: "selfieRequired", label: "Selfie required" },
+  { key: "deviceLock", label: "One supervisor = one phone (device lock)" },
+  { key: "allowWithoutLocation", label: "Allow saving without location (flagged)" },
+  { key: "adminCanMark", label: "Admin can also mark attendance (for testing)" },
 ];
 
 export function SettingsForm({ initial }: { initial: Values }) {
@@ -54,7 +54,7 @@ export function SettingsForm({ initial }: { initial: Values }) {
     startTransition(async () => {
       const r = await saveAttendanceSettings({ ...v, summaryEmails: emailList() });
       if (!r.ok) return setError(r.error);
-      toast.success("Settings save ho gayi.");
+      toast.success("Settings saved.");
     });
   }
 
@@ -63,7 +63,7 @@ export function SettingsForm({ initial }: { initial: Values }) {
     startTransition(async () => {
       const r = await sendAttendanceTestSummary();
       if (!r.ok) return setError(r.error);
-      toast.success("Test email bhej di. Inbox check karo.");
+      toast.success("Test email sent. Check the inbox.");
     });
   }
 
@@ -90,7 +90,7 @@ export function SettingsForm({ initial }: { initial: Values }) {
             <span>-</span>
             <Input aria-label="End" value={w.end} onChange={(e) => set("presenceWindows", v.presenceWindows.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))} className="w-24" placeholder="13:30" />
             <Button type="button" variant="outline" size="sm" onClick={() => set("presenceWindows", v.presenceWindows.filter((_, j) => j !== i))}>
-              Hatao
+              Remove
             </Button>
           </div>
         ))}
@@ -102,7 +102,7 @@ export function SettingsForm({ initial }: { initial: Values }) {
       </fieldset>
 
       <div className="space-y-1">
-        <Label htmlFor="summaryEmails">Daily summary email (ek line mein ek email, raat 2 baje kal ka haal)</Label>
+        <Label htmlFor="summaryEmails">Daily summary email (one address per line; sent at 2 AM with yesterday&apos;s attendance)</Label>
         <textarea
           id="summaryEmails"
           rows={3}
@@ -132,7 +132,7 @@ export function SettingsForm({ initial }: { initial: Values }) {
           {pending ? "Saving..." : "Save settings"}
         </Button>
         <Button type="button" variant="outline" disabled={pending} onClick={sendTest}>
-          Test email bhejo (save ki hui list par)
+          Send test email (to the saved list)
         </Button>
       </div>
     </form>

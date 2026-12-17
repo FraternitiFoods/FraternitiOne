@@ -8,7 +8,7 @@ export default async function AttendanceReviewPage() {
   const rows = await getReviewQueue();
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">Ye din flags ki wajah se check hone baaki hain ({rows.length}). Approve, Reject (karan ke saath) ya Manual entry (times + karan). Har faisla audit log mein jaata hai.</p>
+      <p className="text-sm text-muted-foreground">These days are waiting for review because of flags ({rows.length}). Approve, Reject (with a reason) or make a Manual entry (times + reason). Every decision is saved in the audit log.</p>
       <DayTable rows={rows} showDate actions={(r) => <ReviewActions dayId={r.id} userId={r.userId} siteId={r.siteId} dateKey={r.dateKey} />} />
     </div>
   );

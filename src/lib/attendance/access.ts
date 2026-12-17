@@ -30,6 +30,6 @@ export async function requireAttendanceAdmin(): Promise<CurrentUser> {
 /** Server Actions: throws (the action returns the message) instead of rendering a 403 mid-submit. */
 export async function requireAttendanceAdminActor(): Promise<CurrentUser> {
   const user = await requireUser();
-  if (!canAdminAttendance(user)) throw new Error("Aapko ye karne ki permission nahi hai.");
+  if (!canAdminAttendance(user)) throw new Error("You do not have permission to do this.");
   return user;
 }

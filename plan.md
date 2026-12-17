@@ -1279,3 +1279,8 @@ Against the *real* prod DB: connected fine (confirming the quota error really wa
 ### 2026-12-17 - Attendance: summary migration applied on PROD
 - **Done:** owner said yes in chat; `20261217120000_attendance_summary` applied on prod (`fraterniti-one-prod`) via `scripts/prod-db.ts`; both new `AttSetting` columns confirmed by a read-only query. Owner confirmed the Vercel env vars (`RESEND_API_KEY`, `EMAIL_FROM`, `CRON_SECRET`) are set (not checked by me).
 - **Pending:** code not pushed yet (needs a fresh yes); then add the recipient in Settings and press "Test email bhejo". Prod also lists an old migration not in the repo (`20261120100000_phone_otp_activation`), pre-existing and untouched.
+
+### 2026-12-17 - Attendance: Admin/owner pages in English (uncommitted)
+- **Changed:** all Admin-facing text under Attendance (tabs pages Today/Review/Month/Workers report/Supervisors/Sites/Settings/My test, their buttons, toasts, error messages from the admin Server Actions, CSV/photo route errors, and the nightly summary email) is now plain English instead of Hinglish. Supervisor-facing screens (home, capture flow, workers roster page/card, event API messages) are untouched. Permission message is now "You do not have permission to do this."; `guarded()` in `actions.ts` accepts both the old and new wording.
+- **Verified:** `typecheck`, `lint` (0 errors, 630 warnings unchanged), `test` 653/653 (summary test updated to "all clear"). Grep for leftover Hinglish words in the admin files found none.
+- **Not verified:** no browser pass. Note `/attendance/workers` (worker list, Hindi/English) is shared with supervisors, so it stays as is even when an Admin opens it from the Workers report.

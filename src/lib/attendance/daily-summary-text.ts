@@ -20,7 +20,7 @@ export function buildSummary(params: { dateKey: string; rows: readonly SummaryRo
   const when = niceDate(dateKey);
 
   const subject = allClear
-    ? `Attendance ${when}: sab theek (${rows.length} checked in)`
+    ? `Attendance ${when}: all clear (${rows.length} checked in)`
     : `Attendance ${when}: ${missing.length} not checked in, ${flagged.length} flagged`;
 
   const counts = `Checked in: ${rows.length} | Not checked in: ${missing.length} | Late: ${late} | Flagged: ${flagged.length}`;
@@ -30,8 +30,8 @@ export function buildSummary(params: { dateKey: string; rows: readonly SummaryRo
 
   const textParts = [`Attendance summary for ${when}`, "", counts];
   if (offNote) textParts.push(offNote);
-  if (allClear) textParts.push("", "Sab theek hai. Koi flag nahi, sab ne check in kiya.");
-  if (missingLines.length) textParts.push("", "Check in nahi kiya:", ...missingLines.map((l) => `- ${l}`));
+  if (allClear) textParts.push("", "All clear. No flags and everyone checked in.");
+  if (missingLines.length) textParts.push("", "Not checked in:", ...missingLines.map((l) => `- ${l}`));
   if (flaggedLines.length) textParts.push("", "Flagged:", ...flaggedLines.map((l) => `- ${l}`));
 
   const list = (items: string[]) => `<ul>${items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>`;
@@ -39,8 +39,8 @@ export function buildSummary(params: { dateKey: string; rows: readonly SummaryRo
     `<p><b>Attendance summary for ${esc(when)}</b></p>`,
     `<p>${esc(counts)}</p>`,
     offNote ? `<p>${esc(offNote)}</p>` : "",
-    allClear ? "<p>Sab theek hai. Koi flag nahi, sab ne check in kiya.</p>" : "",
-    missingLines.length ? `<p><b>Check in nahi kiya:</b></p>${list(missingLines)}` : "",
+    allClear ? "<p>All clear. No flags and everyone checked in.</p>" : "",
+    missingLines.length ? `<p><b>Not checked in:</b></p>${list(missingLines)}` : "",
     flaggedLines.length ? `<p><b>Flagged:</b></p>${list(flaggedLines)}` : "",
   ].join("");
 

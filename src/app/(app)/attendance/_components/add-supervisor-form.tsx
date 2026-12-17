@@ -23,7 +23,7 @@ export function AddSupervisorForm({ sites }: { sites: { id: string; name: string
     startTransition(async () => {
       const r = await createSupervisor({ name: fd.get("name"), mobile: fd.get("mobile"), password: fd.get("password"), siteIds });
       if (!r.ok) return setError(r.error);
-      toast.success("Supervisor ban gaya. Mobile aur password unhe de do.");
+      toast.success("Supervisor created. Give them the mobile number and password.");
       form.reset();
       setSiteIds([]);
       router.refresh();
@@ -32,10 +32,10 @@ export function AddSupervisorForm({ sites }: { sites: { id: string; name: string
 
   return (
     <form onSubmit={submit} className="space-y-3 rounded-xl border bg-card p-4">
-      <h2 className="font-medium">Naya supervisor</h2>
+      <h2 className="font-medium">New supervisor</h2>
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-1">
-          <Label htmlFor="sup-name">Naam</Label>
+          <Label htmlFor="sup-name">Name</Label>
           <Input id="sup-name" name="name" required autoComplete="off" />
         </div>
         <div className="space-y-1">
@@ -43,7 +43,7 @@ export function AddSupervisorForm({ sites }: { sites: { id: string; name: string
           <Input id="sup-mobile" name="mobile" type="tel" inputMode="numeric" required autoComplete="off" placeholder="98765 43210" />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="sup-password">Password (kam se kam 8)</Label>
+          <Label htmlFor="sup-password">Password (at least 8 characters)</Label>
           <PasswordInput id="sup-password" name="password" required autoComplete="new-password" />
         </div>
       </div>
@@ -72,7 +72,7 @@ export function AddSupervisorForm({ sites }: { sites: { id: string; name: string
         </p>
       )}
       <Button type="submit" disabled={pending}>
-        {pending ? "Ban raha hai..." : "Supervisor banao"}
+        {pending ? "Creating..." : "Create supervisor"}
       </Button>
     </form>
   );

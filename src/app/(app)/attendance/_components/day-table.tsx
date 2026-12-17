@@ -19,7 +19,7 @@ function Thumbs({ events }: { events: DayRow["events"] }) {
 }
 
 export function DayTable({ rows, showDate = false, actions }: { rows: DayRow[]; showDate?: boolean; actions?: (row: DayRow) => ReactNode }) {
-  if (rows.length === 0) return <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">Koi row nahi.</p>;
+  if (rows.length === 0) return <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">No rows.</p>;
   return (
     <div className="overflow-x-auto rounded-xl border bg-card">
       <table className="w-full min-w-[720px] text-sm">

@@ -23,7 +23,7 @@ export function SiteGeoRow({ siteId, siteName, geo, defaultRadiusM }: { siteId: 
 
   function locate() {
     setError(null);
-    if (!("geolocation" in navigator)) return setError("Is browser mein location available nahi hai.");
+    if (!("geolocation" in navigator)) return setError("Location is not available in this browser.");
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
       (p) => {
@@ -32,7 +32,7 @@ export function SiteGeoRow({ siteId, siteName, geo, defaultRadiusM }: { siteId: 
       },
       (e) => {
         setLocating(false);
-        setError(e.code === e.PERMISSION_DENIED ? "Location band hai. Phone/browser settings mein Location ON karo." : "Location nahi mili. Khuli jagah jaakar dobara try karo.");
+        setError(e.code === e.PERMISSION_DENIED ? "Location is blocked. Turn Location ON in the phone/browser settings." : "Could not get the location. Move to an open area and try again.");
       },
       { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
     );
@@ -44,7 +44,7 @@ export function SiteGeoRow({ siteId, siteName, geo, defaultRadiusM }: { siteId: 
     startTransition(async () => {
       const r = await saveSiteGeo({ siteId, ...fix, radiusM: radius });
       if (!r.ok) return setError(r.error);
-      toast.success(`${siteName}: location save ho gayi.`);
+      toast.success(`${siteName}: location saved.`);
       setFix(null);
       router.refresh();
     });
@@ -66,7 +66,7 @@ export function SiteGeoRow({ siteId, siteName, geo, defaultRadiusM }: { siteId: 
     startTransition(async () => {
       const r = await saveSiteGeoManual({ siteId, ...pasted, radiusM: radius });
       if (!r.ok) return setError(r.error);
-      toast.success(`${siteName}: location save ho gayi.`);
+      toast.success(`${siteName}: location saved.`);
       setPasted(null);
       setLink("");
       router.refresh();
@@ -90,7 +90,7 @@ export function SiteGeoRow({ siteId, siteName, geo, defaultRadiusM }: { siteId: 
       )}
       <div className="flex flex-wrap items-end gap-2">
         <Button type="button" variant="outline" onClick={locate} disabled={locating || pending}>
-          {locating ? "Location le rahe hain..." : "Use current location"}
+          {locating ? "Getting location..." : "Use current location"}
         </Button>
         <label className="text-xs text-muted-foreground">
           Radius (m)
@@ -104,16 +104,16 @@ export function SiteGeoRow({ siteId, siteName, geo, defaultRadiusM }: { siteId: 
       </div>
       <div className="flex flex-wrap items-end gap-2">
         <label className="min-w-0 flex-1 basis-64 text-xs text-muted-foreground">
-          Ya Google Maps link / &quot;lat, lng&quot; paste karo
-          <Input value={link} onChange={(e) => { setLink(e.target.value); setPasted(null); }} placeholder="https://maps.app.goo.gl/... ya 22.7196, 75.8577" className="mt-0.5" />
+          Or paste a Google Maps link / &quot;lat, lng&quot;
+          <Input value={link} onChange={(e) => { setLink(e.target.value); setPasted(null); }} placeholder="https://maps.app.goo.gl/... or 22.7196, 75.8577" className="mt-0.5" />
         </label>
-        <Button type="button" variant="outline" onClick={checkLink} disabled={pending || link.trim() === ""}>Link check karo</Button>
+        <Button type="button" variant="outline" onClick={checkLink} disabled={pending || link.trim() === ""}>Check link</Button>
       </div>
       {pasted && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 p-2 text-sm">
           <span>{pasted.lat.toFixed(5)}, {pasted.lng.toFixed(5)}</span>
-          <a href={`https://www.google.com/maps?q=${pasted.lat},${pasted.lng}`} target="_blank" rel="noopener noreferrer" className="text-primary underline">Maps mein dekho</a>
-          <Button type="button" size="sm" onClick={savePasted} disabled={pending}>{pending ? "Saving..." : "Yahi location save karo"}</Button>
+          <a href={`https://www.google.com/maps?q=${pasted.lat},${pasted.lng}`} target="_blank" rel="noopener noreferrer" className="text-primary underline">View in Maps</a>
+          <Button type="button" size="sm" onClick={savePasted} disabled={pending}>{pending ? "Saving..." : "Save this location"}</Button>
         </div>
       )}
       {error && (

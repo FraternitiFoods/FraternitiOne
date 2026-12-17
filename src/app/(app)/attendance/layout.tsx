@@ -12,7 +12,7 @@ export default async function AttendanceLayout({ children }: { children: ReactNo
   const [pendingReview, settings] = await Promise.all([db.attDay.count({ where: { reviewStatus: "PENDING" } }), getAttendanceSettings()]);
   return (
     <div>
-      <PageHeader title="Attendance" subtitle="Supervisor aur site ki attendance, sites ka GPS aur settings." isFranchisee={false} />
+      <PageHeader title="Attendance" subtitle="Supervisor attendance, site GPS points and settings." isFranchisee={false} />
       <AdminNav pendingReview={pendingReview} showSelf={settings.adminCanMark} />
       {children}
     </div>

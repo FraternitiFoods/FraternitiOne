@@ -45,16 +45,16 @@ export function ReviewActions({ dayId, userId, siteId, dateKey }: Props) {
               <Input aria-label="Check out" value={checkOut} onChange={(e) => setCheckOut(e.target.value)} className="w-20" placeholder="18:00" />
             </div>
           )}
-          <Input aria-label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Karan (zaroori)" />
+          <Input aria-label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (required)" />
           <Button
             type="button"
             size="sm"
             disabled={pending || reason.trim().length < 3}
             onClick={() => (mode === "reject"
               ? run(() => rejectDayAction(dayId, reason), "Rejected.")
-              : run(() => manualEntryAction({ userId, siteId, dateKey, checkIn, checkOut, reason }), "Manual entry save ho gayi."))}
+              : run(() => manualEntryAction({ userId, siteId, dateKey, checkIn, checkOut, reason }), "Manual entry saved."))}
           >
-            {mode === "reject" ? "Reject karo" : "Manual save karo"}
+            {mode === "reject" ? "Reject" : "Save manual entry"}
           </Button>
         </div>
       )}

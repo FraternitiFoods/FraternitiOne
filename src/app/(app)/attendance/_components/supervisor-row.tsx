@@ -46,7 +46,7 @@ export function SupervisorRow({ id, name, mobile, isActive, phoneBound, siteIds,
           </div>
         </div>
         <Button type="button" variant="outline" size="sm" onClick={() => setOpen((o) => !o)}>
-          {open ? "Band karo" : "Edit"}
+          {open ? "Close" : "Edit"}
         </Button>
       </div>
       {open && (
@@ -67,20 +67,20 @@ export function SupervisorRow({ id, name, mobile, isActive, phoneBound, siteIds,
               );
             })}
           </div>
-          <Button type="button" size="sm" disabled={pending} onClick={() => run(() => setSupervisorSites(id, picked), "Sites save ho gayi.")}>
-            Sites save karo
+          <Button type="button" size="sm" disabled={pending} onClick={() => run(() => setSupervisorSites(id, picked), "Sites saved.")}>
+            Save sites
           </Button>
           <div className="flex flex-wrap items-end gap-2">
             <div className="w-56">
-              <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Naya password (8+)" autoComplete="new-password" />
+              <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} placeholder="New password (8+)" autoComplete="new-password" />
             </div>
-            <Button type="button" size="sm" variant="outline" disabled={pending || password.length < 8} onClick={() => run(() => resetSupervisorPassword(id, password), "Password badal gaya.", () => setPassword(""))}>
-              Password badlo
+            <Button type="button" size="sm" variant="outline" disabled={pending || password.length < 8} onClick={() => run(() => resetSupervisorPassword(id, password), "Password changed.", () => setPassword(""))}>
+              Change password
             </Button>
-            <Button type="button" size="sm" variant="outline" disabled={pending || !phoneBound} onClick={() => run(() => resetPhoneAction(id), "Phone reset ho gaya. Agla phone naya registered phone banega.")}>
+            <Button type="button" size="sm" variant="outline" disabled={pending || !phoneBound} onClick={() => run(() => resetPhoneAction(id), "Phone reset. The next phone they use becomes the registered phone.")}>
               Reset phone
             </Button>
-            <Button type="button" size="sm" variant={isActive ? "destructive" : "default"} disabled={pending} onClick={() => run(() => setSupervisorActive(id, !isActive), isActive ? "Supervisor band kiya." : "Supervisor chalu kiya.")}>
+            <Button type="button" size="sm" variant={isActive ? "destructive" : "default"} disabled={pending} onClick={() => run(() => setSupervisorActive(id, !isActive), isActive ? "Supervisor deactivated." : "Supervisor activated.")}>
               {isActive ? "Deactivate" : "Activate"}
             </Button>
           </div>

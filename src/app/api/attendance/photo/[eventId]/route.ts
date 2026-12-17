@@ -15,7 +15,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ eventId: string
   const event = await db.attEvent.findUnique({ where: { id: eventId }, select: { photoKey: true, thumbKey: true } });
   const wantThumb = new URL(req.url).searchParams.get("size") === "thumb";
   const key = (wantThumb ? event?.thumbKey : null) ?? event?.photoKey;
-  if (!key) return new NextResponse("Photo nahi mili (ho sakta hai purani hone par hata di gayi).", { status: 404 });
+  if (!key) return new NextResponse("Photo not found (it may have been deleted after the retention period).", { status: 404 });
 
   const view = await viewAttendancePhoto(key);
   if ("url" in view) return NextResponse.redirect(view.url, { status: 302, headers: { "Cache-Control": "private, max-age=300" } });

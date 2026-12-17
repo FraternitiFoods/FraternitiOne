@@ -16,14 +16,14 @@ import { supervisorPlaceholderEmail } from "@/lib/attendance/mobile";
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
 const fail = (error: string): ActionResult => ({ ok: false, error });
-const GENERIC = "Kuch gadbad hui. Dobara try karo.";
+const GENERIC = "Something went wrong. Please try again.";
 
 async function guarded(fn: () => Promise<ActionResult>): Promise<ActionResult> {
   try {
     return await fn();
   } catch (e) {
     // Permission errors carry a plain message; anything else is logged server-side and shown generically.
-    if (e instanceof Error && e.message.startsWith("Aapko")) return fail(e.message);
+    if (e instanceof Error && (e.message.startsWith("Aapko") || e.message.startsWith("You do not have permission"))) return fail(e.message);
     console.error("[attendance]", e);
     return fail(GENERIC);
   }
@@ -33,7 +33,7 @@ type GeoData = { siteId: string; lat: number; lng: number; radiusM: number; accu
 
 async function persistGeo(admin: Awaited<ReturnType<typeof requireAttendanceAdminActor>>, d: GeoData, source: string): Promise<ActionResult> {
   const site = await db.site.findUnique({ where: { id: d.siteId }, select: { id: true, name: true } });
-  if (!site) return fail("Ye site nahi mili.");
+  if (!site) return fail("Site not found.");
   await db.$transaction(async (tx) => {
     const old = await tx.attSiteGeo.findUnique({ where: { siteId: d.siteId } });
     await tx.attSiteGeo.upsert({
@@ -69,11 +69,11 @@ export async function saveSiteGeo(raw: unknown): Promise<ActionResult> {
 export async function resolveMapsLinkAction(text: string): Promise<{ ok: true; lat: number; lng: number } | { ok: false; error: string }> {
   try {
     await requireAttendanceAdminActor();
-    if (typeof text !== "string" || text.length > 2000) return { ok: false, error: "Link bahut lamba hai." };
+    if (typeof text !== "string" || text.length > 2000) return { ok: false, error: "The link is too long." };
     const point = await resolveMapsLink(text);
-    return point ? { ok: true, ...point } : { ok: false, error: "Is link se location nahi mili. Google Maps mein jagah kholo, Share > Copy link karke paste karo, ya \"22.7196, 75.8577\" likho." };
+    return point ? { ok: true, ...point } : { ok: false, error: "Could not read a location from this link. Open the place in Google Maps, use Share > Copy link and paste it here, or type \"22.7196, 75.8577\"." };
   } catch (e) {
-    if (e instanceof Error && e.message.startsWith("Aapko")) return { ok: false, error: e.message };
+    if (e instanceof Error && (e.message.startsWith("Aapko") || e.message.startsWith("You do not have permission"))) return { ok: false, error: e.message };
     console.error("[attendance]", e);
     return { ok: false, error: GENERIC };
   }
@@ -118,11 +118,11 @@ export async function sendAttendanceTestSummary(): Promise<ActionResult> {
     await requireAttendanceAdminActor();
     try {
       const r = await sendDailySummary(new Date(), { force: true });
-      if (r.status === "skipped") return fail("Pehle email likh kar Save settings dabao, phir test karo.");
+      if (r.status === "skipped") return fail("Add an email address and press Save settings first, then test.");
       return { ok: true };
     } catch (e) {
       console.error("[attendance] test summary email failed", e);
-      return fail("Email nahi gayi. RESEND_API_KEY / EMAIL_FROM check karo.");
+      return fail("The email could not be sent. Check RESEND_API_KEY / EMAIL_FROM.");
     }
   });
 }
@@ -135,7 +135,7 @@ export async function createSupervisor(raw: unknown): Promise<ActionResult> {
     if (!parsed.ok) return fail(parsed.error);
     const d = parsed.data;
     const sites = await db.site.findMany({ where: { id: { in: d.siteIds }, isActive: true }, select: { id: true } });
-    if (sites.length !== d.siteIds.length) return fail("Koi site nahi mili ya band hai. Page refresh karo.");
+    if (sites.length !== d.siteIds.length) return fail("A site was not found or is inactive. Refresh the page.");
     const passwordHash = await hashPassword(d.password);
     try {
       await db.$transaction(async (tx) => {
@@ -159,7 +159,7 @@ export async function createSupervisor(raw: unknown): Promise<ActionResult> {
         });
       });
     } catch (e) {
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return fail("Is mobile number ka supervisor pehle se hai.");
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return fail("A supervisor with this mobile number already exists.");
       throw e;
     }
     revalidatePath("/attendance/supervisors");
@@ -176,11 +176,11 @@ export async function setSupervisorSites(userId: string, siteIds: string[]): Pro
   return guarded(async () => {
     const admin = await requireAttendanceAdminActor();
     const ids = [...new Set(siteIds)];
-    if (ids.length === 0) return fail("Kam se kam ek site chuno.");
+    if (ids.length === 0) return fail("Pick at least one site.");
     const sup = await supervisorOrNull(userId);
-    if (!sup) return fail("Supervisor nahi mila.");
+    if (!sup) return fail("Supervisor not found.");
     const sites = await db.site.findMany({ where: { id: { in: ids }, isActive: true }, select: { id: true } });
-    if (sites.length !== ids.length) return fail("Koi site nahi mili ya band hai. Page refresh karo.");
+    if (sites.length !== ids.length) return fail("A site was not found or is inactive. Refresh the page.");
     await db.$transaction(async (tx) => {
       const before = await tx.attSupervisorSite.findMany({ where: { userId }, select: { siteId: true } });
       await tx.attSupervisorSite.deleteMany({ where: { userId, siteId: { notIn: ids } } });
@@ -203,7 +203,7 @@ export async function setSupervisorActive(userId: string, active: boolean): Prom
   return guarded(async () => {
     const admin = await requireAttendanceAdminActor();
     const sup = await supervisorOrNull(userId);
-    if (!sup) return fail("Supervisor nahi mila.");
+    if (!sup) return fail("Supervisor not found.");
     await db.$transaction(async (tx) => {
       await tx.user.update({ where: { id: userId }, data: { isActive: active } });
       // Deactivating must also end any live login right away (history stays).
@@ -226,9 +226,9 @@ export async function setSupervisorActive(userId: string, active: boolean): Prom
 export async function resetSupervisorPassword(userId: string, password: string): Promise<ActionResult> {
   return guarded(async () => {
     const admin = await requireAttendanceAdminActor();
-    if (typeof password !== "string" || password.length < 8) return fail("Password kam se kam 8 akshar ka rakho.");
+    if (typeof password !== "string" || password.length < 8) return fail("Password must be at least 8 characters.");
     const sup = await supervisorOrNull(userId);
-    if (!sup) return fail("Supervisor nahi mila.");
+    if (!sup) return fail("Supervisor not found.");
     const passwordHash = await hashPassword(password);
     await db.$transaction(async (tx) => {
       await tx.user.update({ where: { id: userId }, data: { passwordHash, loginFailedAttempts: 0, loginLockedUntil: null } });

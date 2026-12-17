@@ -30,7 +30,7 @@ export default async function WorkersReportPage({ searchParams }: { searchParams
         {siteId && <Link href={`/attendance/workers?site=${siteId}`} className="flex h-9 items-center rounded-lg border px-4 text-sm font-medium">Edit worker list</Link>}
       </form>
 
-      {!report ? <p className="text-sm text-muted-foreground">Koi site nahi mili.</p> : (
+      {!report ? <p className="text-sm text-muted-foreground">No site found.</p> : (
         <>
           <div className="grid gap-4 md:grid-cols-2">
             <div className="rounded-xl border bg-card p-4">
