@@ -1288,3 +1288,8 @@ Against the *real* prod DB: connected fine (confirming the quota error really wa
 ### 2026-12-17 - Attendance: months/days before a supervisor's account existed no longer show Absent (uncommitted)
 - **Changed:** Month grid (and its CSV) leaves days before the supervisor's creation date (IST) blank instead of "A" (`monthCell` got `joinedKey`, `admin-rules.ts` + `admin-data.ts`); so Days/Absent totals no longer count them. Today page "Not checked in" list now only includes supervisors who already existed on the viewed date. The creation day itself still counts. A day with a real record (e.g. manual entry) before the creation date still shows.
 - **Verified:** `typecheck`, `lint` (0 errors, 630 warnings unchanged), `test` 653/653 (new case in `admin-rules.test.ts`). **Not verified:** no browser pass; not committed or pushed.
+
+### 2026-12-17 - Attendance: Delete option for supervisors (uncommitted)
+- **Changed:** Edit panel on Attendance > Supervisors has a **Delete** button (two-step confirm). New `deleteSupervisor` action in `attendance/actions.ts`: admin-only, SITE_SUPERVISOR rows only; removes their attendance photos/thumbnails from B2 (best effort, failures logged + noted in the audit event), writes a DELETE audit event, then deletes the user (DB cascade removes their sessions, site links, days, events). Deactivate is still there for keeping history.
+- **Verified:** `typecheck`, `lint` (0 errors). `test` 653/653. **Not verified:** no browser pass; not committed or pushed.
+- **Needs a human:** try deleting a throwaway supervisor on the preview DB.

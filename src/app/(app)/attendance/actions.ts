@@ -12,6 +12,7 @@ import { parseGeoInput, parseManualGeoInput, parseSettingsInput, parseSupervisor
 import { resolveMapsLink } from "@/lib/attendance/maps-link";
 import { sendDailySummary } from "@/lib/attendance/daily-summary";
 import { supervisorPlaceholderEmail } from "@/lib/attendance/mobile";
+import { deleteAttendancePhoto } from "@/lib/attendance/photo-storage";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
@@ -219,6 +220,42 @@ export async function setSupervisorActive(userId: string, active: boolean): Prom
       });
     });
     revalidatePath("/attendance/supervisors");
+    return { ok: true };
+  });
+}
+
+/** Permanent delete: the supervisor and all their attendance days/events go (DB cascade); their photos are removed from storage too. */
+export async function deleteSupervisor(userId: string): Promise<ActionResult> {
+  return guarded(async () => {
+    const admin = await requireAttendanceAdminActor();
+    const sup = await supervisorOrNull(userId);
+    if (!sup) return fail("Supervisor not found.");
+    const events = await db.attEvent.findMany({
+      where: { day: { userId }, OR: [{ photoKey: { not: null } }, { thumbKey: { not: null } }] },
+      select: { photoKey: true, thumbKey: true },
+    });
+    const keys = events.flatMap((e) => [e.photoKey, e.thumbKey]).filter((k): k is string => !!k);
+    let photoFailures = 0;
+    for (const key of keys) {
+      try {
+        await deleteAttendancePhoto(key);
+      } catch (e) {
+        photoFailures++;
+        console.error("[attendance] photo delete failed for removed supervisor", userId, e);
+      }
+    }
+    await db.$transaction(async (tx) => {
+      await writeAuditEvent(tx, {
+        actor: admin,
+        entityType: "User",
+        entityId: userId,
+        action: "DELETE",
+        oldValue: { name: sup.name, role: "SITE_SUPERVISOR" },
+        reference: `Deleted via Attendance > Supervisors (${keys.length} photo file(s), ${photoFailures} not removed from storage)`,
+      });
+      await tx.user.delete({ where: { id: userId } });
+    });
+    revalidatePath("/attendance", "layout");
     return { ok: true };
   });
 }

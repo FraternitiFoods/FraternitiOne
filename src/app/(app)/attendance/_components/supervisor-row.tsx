@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { PasswordInput } from "@/components/ui/password-input";
-import { resetPhoneAction, resetSupervisorPassword, setSupervisorActive, setSupervisorSites } from "../actions";
+import { deleteSupervisor, resetPhoneAction, resetSupervisorPassword, setSupervisorActive, setSupervisorSites } from "../actions";
 
 type Props = {
   id: string;
@@ -23,6 +23,7 @@ export function SupervisorRow({ id, name, mobile, isActive, phoneBound, siteIds,
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<string[]>(siteIds);
   const [password, setPassword] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   function run(fn: () => Promise<{ ok: true } | { ok: false; error: string }>, okMsg: string, after?: () => void) {
     startTransition(async () => {
@@ -83,6 +84,21 @@ export function SupervisorRow({ id, name, mobile, isActive, phoneBound, siteIds,
             <Button type="button" size="sm" variant={isActive ? "destructive" : "default"} disabled={pending} onClick={() => run(() => setSupervisorActive(id, !isActive), isActive ? "Supervisor deactivated." : "Supervisor activated.")}>
               {isActive ? "Deactivate" : "Activate"}
             </Button>
+            {!confirmDelete ? (
+              <Button type="button" size="sm" variant="outline" className="text-destructive" disabled={pending} onClick={() => setConfirmDelete(true)}>
+                Delete
+              </Button>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 p-2">
+                <span className="text-xs text-destructive">Deletes {name} and all their attendance history and photos. This cannot be undone. Use Deactivate to keep history.</span>
+                <Button type="button" size="sm" variant="destructive" disabled={pending} onClick={() => run(() => deleteSupervisor(id), "Supervisor deleted.")}>
+                  Yes, delete permanently
+                </Button>
+                <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => setConfirmDelete(false)}>
+                  Cancel
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       )}
