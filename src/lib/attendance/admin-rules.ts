@@ -45,8 +45,10 @@ export function monthCell(params: {
   dateKey: string;
   todayKey: string;
   off: boolean;
+  /** IST date the supervisor's account was created. Days before it are not theirs: blank, never "Absent". */
+  joinedKey?: string;
 }): MonthCode {
-  const { day, dateKey, todayKey, off } = params;
+  const { day, dateKey, todayKey, off, joinedKey } = params;
   if (day) {
     if (day.reviewStatus === "REJECTED") return "R";
     if (day.status === "NO_CHECKOUT") return "N";
@@ -59,6 +61,7 @@ export function monthCell(params: {
     }
   }
   if (dateKey > todayKey) return "";
+  if (joinedKey && dateKey < joinedKey) return "";
   if (off) return "–";
   return dateKey === todayKey ? "" : "A";
 }

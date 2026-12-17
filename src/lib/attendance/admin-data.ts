@@ -3,7 +3,7 @@ import "server-only";
 import type { AttDay, AttEvent } from "@prisma/client";
 import { db } from "@/lib/db";
 import { dayFlags, dayStrip, monthCell, monthDateKeys, monthTotals, type MonthCode } from "./admin-rules";
-import { dbDateOf, isSunday, windowStatuses, type WindowStatus } from "./rules";
+import { dbDateOf, isSunday, istDateKey, windowStatuses, type WindowStatus } from "./rules";
 import { windowsOf } from "./settings-shape";
 import { getAttendanceSettings } from "./settings";
 
@@ -69,7 +69,7 @@ export async function getDaysFor(dateKey: string, siteId?: string): Promise<{ ro
   const days = await db.attDay.findMany({ where: { date: dbDateOf(dateKey), ...(siteId ? { siteId } : {}) }, include, orderBy: { checkInAt: "asc" } });
   const present = new Set(days.map((d) => d.userId));
   const supervisors = await db.user.findMany({
-    where: { role: "SITE_SUPERVISOR", isActive: true, ...(siteId ? { attSites: { some: { siteId } } } : { attSites: { some: {} } }) },
+    where: { role: "SITE_SUPERVISOR", isActive: true, createdAt: { lt: new Date(dbDateOf(dateKey).getTime() + 24 * 3_600_000 - 330 * 60_000) }, ...(siteId ? { attSites: { some: { siteId } } } : { attSites: { some: {} } }) },
     select: { id: true, name: true, attSites: { select: { site: { select: { name: true } } } } },
     orderBy: { name: "asc" },
   });
@@ -101,7 +101,7 @@ export async function getMonthGrid(month: string, todayKey: string, siteId?: str
     db.attHoliday.findMany({ where: { date: { gte: from, lte: to } }, select: { date: true } }),
     db.user.findMany({
       where: { role: "SITE_SUPERVISOR", ...(siteId ? { attSites: { some: { siteId } } } : {}), OR: [{ isActive: true }, { attDays: { some: { date: { gte: from, lte: to } } } }] },
-      select: { id: true, name: true, attSites: { select: { site: { select: { name: true } } } } },
+      select: { id: true, name: true, createdAt: true, attSites: { select: { site: { select: { name: true } } } } },
       orderBy: { name: "asc" },
     }),
   ]);
@@ -117,7 +117,7 @@ export async function getMonthGrid(month: string, todayKey: string, siteId?: str
     dateKeys,
     rows: supervisors.map((s) => {
       const mine = byUser.get(s.id);
-      const codes = dateKeys.map((k) => monthCell({ day: mine?.get(k) ?? null, dateKey: k, todayKey, off: isSunday(k) || off.has(k) }));
+      const codes = dateKeys.map((k) => monthCell({ day: mine?.get(k) ?? null, dateKey: k, todayKey, off: isSunday(k) || off.has(k), joinedKey: istDateKey(s.createdAt) }));
       return { userId: s.id, name: s.name, sites: s.attSites.map((x) => x.site.name).join(", "), codes, totals: monthTotals(codes) };
     }),
   };

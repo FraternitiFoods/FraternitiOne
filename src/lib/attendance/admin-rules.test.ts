@@ -40,6 +40,10 @@ describe("month grid", () => {
     expect(empty("2026-12-10", false)).toBe("A");
     expect(empty("2026-12-13", true)).toBe("–");
     expect(empty("2026-12-16", false)).toBe("");
+    // Before the supervisor's account existed: blank (not Absent, not a dash); from the join day on it counts.
+    const joined = (dateKey: string) => monthCell({ day: null, dateKey, todayKey: "2026-12-16", off: false, joinedKey: "2026-12-10" });
+    expect(joined("2026-12-09")).toBe("");
+    expect(joined("2026-12-10")).toBe("A");
     expect(empty("2026-12-20", false)).toBe("");
   });
   it("totals count half days as 0.5", () => {
