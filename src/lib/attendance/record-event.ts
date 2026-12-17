@@ -1,4 +1,4 @@
-import { Prisma, type Role } from "@prisma/client";
+import { Prisma, type AttSetting, type Role } from "@prisma/client";
 import { db } from "@/lib/db";
 import { writeAuditEvent } from "@/lib/audit";
 import {
@@ -22,6 +22,8 @@ export type RecordInput = {
   accuracyM: number | null;
   photoKey: string | null;
   thumbKey?: string | null;
+  /** The caller's already-loaded settings row (saves one DB round trip). Read here when not given. */
+  settings?: AttSetting;
   photoNotLive: boolean;
   deviceId: string | null;
   userAgent: string | null;
@@ -67,7 +69,7 @@ export async function recordAttendanceEvent(input: RecordInput): Promise<RecordR
 
   const [user, settings] = await Promise.all([
     db.user.findUnique({ where: { id: input.userId }, select: { id: true, name: true, email: true, role: true, isActive: true, deviceId: true } }),
-    db.attSetting.upsert({ where: { id: "default" }, create: { id: "default" }, update: {} }),
+    input.settings ?? db.attSetting.upsert({ where: { id: "default" }, create: { id: "default" }, update: {} }),
   ]);
   if (!user || !user.isActive) return err("NOT_ALLOWED", MSG.NOT_ALLOWED);
   const isSupervisor = user.role === "SITE_SUPERVISOR";
@@ -81,9 +83,16 @@ export async function recordAttendanceEvent(input: RecordInput): Promise<RecordR
     siteId = active.siteId;
   }
 
-  const assigned = isSupervisor
-    ? await db.attSupervisorSite.findUnique({ where: { userId_siteId: { userId: user.id, siteId } }, select: { siteId: true } })
-    : await db.site.findFirst({ where: { id: siteId, isActive: true }, select: { id: true } });
+  // Three independent reads at once (assignment, "same phone used by someone else", site GPS point). The rules below
+  // still apply in the same order, so the answers are exactly what they were when these ran one after the other.
+  const checkOtherPhone = settings.deviceLock && isSupervisor && !!input.deviceId;
+  const [assigned, otherUserOnPhone, geoRow] = await Promise.all([
+    isSupervisor
+      ? db.attSupervisorSite.findUnique({ where: { userId_siteId: { userId: user.id, siteId } }, select: { siteId: true } })
+      : db.site.findFirst({ where: { id: siteId, isActive: true }, select: { id: true } }),
+    checkOtherPhone ? db.user.findFirst({ where: { deviceId: input.deviceId, id: { not: user.id } }, select: { id: true } }) : null,
+    db.attSiteGeo.findUnique({ where: { siteId } }),
+  ]);
   if (!assigned) return err("NOT_ASSIGNED", MSG.NOT_ASSIGNED);
 
   // 2. Device lock: one phone per supervisor.
@@ -103,15 +112,11 @@ export async function recordAttendanceEvent(input: RecordInput): Promise<RecordR
       });
       return err("DIFFERENT_PHONE", MSG.DIFFERENT_PHONE);
     }
-    if (input.deviceId) {
-      const other = await db.user.findFirst({ where: { deviceId: input.deviceId, id: { not: user.id } }, select: { id: true } });
-      if (other) flags.push(EVENT_FLAGS.OTHER_USER_PHONE);
-    }
+    if (otherUserOnPhone) flags.push(EVENT_FLAGS.OTHER_USER_PHONE);
   }
 
   // 3. Location (never fake coordinates).
   if (!input.point && !settings.allowWithoutLocation) return err("NO_LOCATION", MSG.NO_LOCATION);
-  const geoRow = await db.attSiteGeo.findUnique({ where: { siteId } });
   const geo = evaluateLocation({
     site: geoRow ? { lat: geoRow.lat, lng: geoRow.lng, radiusM: geoRow.radiusM } : null,
     point: input.point,

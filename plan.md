@@ -1263,3 +1263,19 @@ Against the *real* prod DB: connected fine (confirming the quota error really wa
 ### 2026-12-16 - Offer letter: "Reporting to" follows selection order
 - **Changed:** `cleanReportingTo` (`src/lib/offer-letter/format.ts`) no longer re-sorts into option order; it keeps the order the designations were selected (drops unknown/duplicate values). Tests updated.
 - **Verified:** `typecheck`, `lint`, `test` (see chat). **Not verified:** no browser pass; assumes the multi-select returns values in click order (check in browser). Old saved letters keep whatever order they were stored in (previously option order).
+
+### 2026-12-17 - Attendance: Check Out confirm screen + nightly Admin summary email (uncommitted)
+- **Changed:** (1) Check Out now shows "पक्का चेक आउट?" with check-in time and elapsed time BEFORE camera/GPS start (client only, `capture-flow.tsx`; Check In/Presence unchanged). (2) New nightly email to Admin about yesterday (counts, not-checked-in names, flagged rows; Sunday/holiday skips the not-checked-in list): `src/lib/attendance/daily-summary.ts` + `daily-summary-text.ts`, called at the end of the existing 02:00 IST cron (`/api/cron/attendance`, failure never stops the cleanup, response shows `summary`). Recipients are an editable list in Attendance > Settings, plus a "Test email bhejo" button. Migration `20261217120000_attendance_summary` (additive: `AttSetting.summaryEmails`, `lastSummaryFor`).
+- **Verified:** `typecheck`, `lint` (0 errors, 630 warnings unchanged), `test` 653/653 (new `daily-summary-text.test.ts`). Migration applied to the PREVIEW DB only.
+- **Not verified:** no browser pass, no real email sent, cron not called. Prod migration NOT run, nothing pushed.
+- **Needs a human:** owner yes to run the migration on PROD before push; confirm `RESEND_API_KEY`, `EMAIL_FROM`, `CRON_SECRET` exist on Vercel; add recipient email in Settings and press "Test email bhejo"; click-through: Check Out shows the confirm screen ("नहीं" closes without camera), Check In/Presence do not.
+
+### 2026-12-17 - Attendance: faster Check In/Presence/Check Out tap (uncommitted)
+- **Changed:** `src/app/api/attendance/event/route.ts`: selfie and thumbnail now upload at the same time (one storage round trip less; a failed selfie also removes the thumbnail); the already-loaded settings row is passed on. `src/lib/attendance/record-event.ts`: reuses that settings row (one DB query less) and runs the three independent reads (assignment, "phone used by another user", site GPS point) together instead of one after the other. Rules, order of checks and messages are unchanged.
+- **Verified:** `typecheck`, `lint` (0 errors, 630 warnings unchanged), `test` 653/653 (incl. the event-route tests with mocked DB/storage).
+- **Not verified:** no browser pass, no real B2 upload, `scripts/tmp-e2e-attendance.ts` (real DB rules check) NOT run; no timing measured. Nothing committed or pushed.
+- **Needs a human:** try one Check In + Check Out on a phone and see it feels faster; say the word if you want the DB rules script run too.
+
+### 2026-12-17 - Attendance: summary migration applied on PROD
+- **Done:** owner said yes in chat; `20261217120000_attendance_summary` applied on prod (`fraterniti-one-prod`) via `scripts/prod-db.ts`; both new `AttSetting` columns confirmed by a read-only query. Owner confirmed the Vercel env vars (`RESEND_API_KEY`, `EMAIL_FROM`, `CRON_SECRET`) are set (not checked by me).
+- **Pending:** code not pushed yet (needs a fresh yes); then add the recipient in Settings and press "Test email bhejo". Prod also lists an old migration not in the repo (`20261120100000_phone_otp_activation`), pre-existing and untouched.

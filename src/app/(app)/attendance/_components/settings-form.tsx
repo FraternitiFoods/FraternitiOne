@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { saveAttendanceSettings } from "../actions";
+import { saveAttendanceSettings, sendAttendanceTestSummary } from "../actions";
 
 type Win = { start: string; end: string };
 type Values = {
@@ -21,6 +21,7 @@ type Values = {
   allowWithoutLocation: boolean;
   adminCanMark: boolean;
   presenceWindows: Win[];
+  summaryEmails: string[];
 };
 
 const NUMBERS: { key: keyof Values; label: string }[] = [
@@ -41,17 +42,28 @@ const SWITCHES: { key: keyof Values; label: string }[] = [
 
 export function SettingsForm({ initial }: { initial: Values }) {
   const [v, setV] = useState<Values>(initial);
+  const [emailsText, setEmailsText] = useState(initial.summaryEmails.join("\n"));
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const set = <K extends keyof Values>(k: K, val: Values[K]) => setV((cur) => ({ ...cur, [k]: val }));
+  const emailList = () => emailsText.split(/[\s,;]+/).filter(Boolean);
 
   function save(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     startTransition(async () => {
-      const r = await saveAttendanceSettings(v);
+      const r = await saveAttendanceSettings({ ...v, summaryEmails: emailList() });
       if (!r.ok) return setError(r.error);
       toast.success("Settings save ho gayi.");
+    });
+  }
+
+  function sendTest() {
+    setError(null);
+    startTransition(async () => {
+      const r = await sendAttendanceTestSummary();
+      if (!r.ok) return setError(r.error);
+      toast.success("Test email bhej di. Inbox check karo.");
     });
   }
 
@@ -89,6 +101,18 @@ export function SettingsForm({ initial }: { initial: Values }) {
         )}
       </fieldset>
 
+      <div className="space-y-1">
+        <Label htmlFor="summaryEmails">Daily summary email (ek line mein ek email, raat 2 baje kal ka haal)</Label>
+        <textarea
+          id="summaryEmails"
+          rows={3}
+          value={emailsText}
+          onChange={(e) => setEmailsText(e.target.value)}
+          placeholder="admin@fraterniti.co.in"
+          className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
+        />
+      </div>
+
       <div className="space-y-2">
         {SWITCHES.map((s) => (
           <label key={s.key} className="flex items-center gap-2 text-sm">
@@ -103,9 +127,14 @@ export function SettingsForm({ initial }: { initial: Values }) {
           {error}
         </p>
       )}
-      <Button type="submit" disabled={pending}>
-        {pending ? "Saving..." : "Save settings"}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={pending}>
+          {pending ? "Saving..." : "Save settings"}
+        </Button>
+        <Button type="button" variant="outline" disabled={pending} onClick={sendTest}>
+          Test email bhejo (save ki hui list par)
+        </Button>
+      </div>
     </form>
   );
 }

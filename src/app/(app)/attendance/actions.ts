@@ -10,6 +10,7 @@ import { requireUser } from "@/lib/auth";
 import { canUseAttendance, requireAttendanceAdminActor } from "@/lib/attendance/access";
 import { parseGeoInput, parseManualGeoInput, parseSettingsInput, parseSupervisorInput } from "@/lib/attendance/input";
 import { resolveMapsLink } from "@/lib/attendance/maps-link";
+import { sendDailySummary } from "@/lib/attendance/daily-summary";
 import { supervisorPlaceholderEmail } from "@/lib/attendance/mobile";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
@@ -108,6 +109,21 @@ export async function saveAttendanceSettings(raw: unknown): Promise<ActionResult
     });
     revalidatePath("/attendance/settings");
     return { ok: true };
+  });
+}
+
+/** Settings "Test email": sends yesterday's summary now to the SAVED recipient list (does not touch the once-a-day guard). */
+export async function sendAttendanceTestSummary(): Promise<ActionResult> {
+  return guarded(async () => {
+    await requireAttendanceAdminActor();
+    try {
+      const r = await sendDailySummary(new Date(), { force: true });
+      if (r.status === "skipped") return fail("Pehle email likh kar Save settings dabao, phir test karo.");
+      return { ok: true };
+    } catch (e) {
+      console.error("[attendance] test summary email failed", e);
+      return fail("Email nahi gayi. RESEND_API_KEY / EMAIL_FROM check karo.");
+    }
   });
 }
 

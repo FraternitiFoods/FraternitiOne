@@ -1925,5 +1925,9 @@ model AttSetting {
   deviceLock           Boolean  @default(true)
   allowWithoutLocation Boolean  @default(false)
   adminCanMark         Boolean  @default(false)
+  /// Who gets the nightly attendance summary email (empty = nobody).
+  summaryEmails        String[] @default([])
+  /// IST date the last summary was sent for, so a cron retry never sends it twice.
+  lastSummaryFor       DateTime? @db.Date
   updatedAt            DateTime @updatedAt
 }

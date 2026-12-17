@@ -68,25 +68,33 @@ export async function POST(request: NextRequest) {
     const bytes = Buffer.from(await file.arrayBuffer());
     if (!looksLikeJpeg(bytes)) return reply(400, "Photo sahi nahi hai. Dobara khichkar try karo.");
     photoKey = buildAttendancePhotoKey();
-    try {
-      await putAttendancePhoto(photoKey, bytes);
-    } catch (e) {
-      console.error("[attendance] photo upload failed", e);
-      return reply(502, "Photo save nahi ho payi. Internet check karke Retry dabao.");
-    }
+    const mainKey = photoKey;
     // Optional ~96 px thumbnail for Admin tables. A bad or missing one is simply skipped, never an error.
+    // It uploads at the same time as the selfie (one storage round trip instead of two).
     const thumb = form.get("thumb");
+    let thumbUpload: Promise<string | null> = Promise.resolve(null);
     if (thumb instanceof File && thumb.size > 0 && thumb.size <= MAX_THUMB_BYTES) {
       const tb = Buffer.from(await thumb.arrayBuffer());
       if (looksLikeJpeg(tb)) {
-        try {
-          await putAttendancePhoto(thumbKeyOf(photoKey), tb);
-          thumbKey = thumbKeyOf(photoKey);
-        } catch (e) {
-          console.error("[attendance] thumbnail upload failed", e);
-        }
+        const key = thumbKeyOf(mainKey);
+        thumbUpload = putAttendancePhoto(key, tb).then(
+          () => key,
+          (e) => {
+            console.error("[attendance] thumbnail upload failed", e);
+            return null;
+          },
+        );
       }
     }
+    try {
+      await putAttendancePhoto(mainKey, bytes);
+    } catch (e) {
+      console.error("[attendance] photo upload failed", e);
+      const t = await thumbUpload;
+      if (t) await deleteAttendancePhoto(t).catch(() => undefined);
+      return reply(502, "Photo save nahi ho payi. Internet check karke Retry dabao.");
+    }
+    thumbKey = await thumbUpload;
   } else if (settings.selfieRequired) {
     return reply(400, "Selfie zaroori hai. Photo khicho.");
   }
@@ -101,6 +109,7 @@ export async function POST(request: NextRequest) {
     accuracyM: accuracy,
     photoKey,
     thumbKey,
+    settings,
     photoNotLive: isPhotoStale(lastModified, Date.now()),
     deviceId,
     userAgent: request.headers.get("user-agent"),

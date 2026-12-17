@@ -4,10 +4,11 @@ import { timingSafeEqual } from "node:crypto";
 import { ensureDbAwake } from "@/lib/db";
 import { closeForgottenDays } from "@/lib/attendance/close-days";
 import { purgeOldPhotos } from "@/lib/attendance/retention";
+import { sendDailySummary } from "@/lib/attendance/daily-summary";
 import { deleteAttendancePhoto } from "@/lib/attendance/photo-storage";
 
 /**
- * Daily Attendance run (see vercel.json crons, 02:00 IST): closes forgotten days and deletes selfies older than the retention setting. Same guard as /api/cron/po-tracking:
+ * Daily Attendance run (see vercel.json crons, 02:00 IST): closes forgotten days, deletes selfies older than the retention setting, then emails Admin yesterday's summary. Same guard as /api/cron/po-tracking:
  * Vercel Cron sends `Authorization: Bearer <CRON_SECRET>`; with no CRON_SECRET the route refuses to run.
  * Anything finer than daily (presence windows, "missed") is computed on read, not here.
  */
@@ -23,5 +24,13 @@ export async function GET(request: NextRequest) {
   await ensureDbAwake();
   const { closed } = await closeForgottenDays();
   const photos = await purgeOldPhotos({ deleteObject: deleteAttendancePhoto });
-  return NextResponse.json({ ok: true, closedDays: closed, photosPurged: photos.purged, photosFailed: photos.failed });
+  // The email must never stop the cleanup above (or hide it): a failure is logged and shown in the response.
+  let summary: "sent" | "skipped" | "failed" = "skipped";
+  try {
+    summary = (await sendDailySummary()).status;
+  } catch (e) {
+    summary = "failed";
+    console.error("[attendance] daily summary email failed", e);
+  }
+  return NextResponse.json({ ok: true, closedDays: closed, photosPurged: photos.purged, photosFailed: photos.failed, summary });
 }

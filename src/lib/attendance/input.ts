@@ -65,6 +65,10 @@ const SettingsSchema = z.object({
   allowWithoutLocation: z.boolean(),
   adminCanMark: z.boolean(),
   presenceWindows: z.array(WindowSchema).max(4),
+  summaryEmails: z
+    .array(z.string().trim().toLowerCase().pipe(z.email("Email sahi nahi hai.")))
+    .max(10, "Zyada se zyada 10 email.")
+    .transform((list) => [...new Set(list)]),
 });
 
 export type SettingsInput = z.infer<typeof SettingsSchema>;

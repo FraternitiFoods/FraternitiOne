@@ -23,6 +23,7 @@ export default async function AttendanceSettingsPage() {
         allowWithoutLocation: s.allowWithoutLocation,
         adminCanMark: s.adminCanMark,
         presenceWindows: windowsOf(s.presenceWindows),
+        summaryEmails: s.summaryEmails,
       }}
     />
     <HolidaysEditor holidays={[...holidays].reverse().map((h) => ({ dateKey: h.date.toISOString().slice(0, 10), label: h.label }))} />

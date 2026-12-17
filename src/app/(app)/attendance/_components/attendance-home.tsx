@@ -14,6 +14,7 @@ type Props = {
   /** "12:00 - 13:30" while a presence window is open and not yet done. */
   windowLabel: string | null;
   checkInTime: string | null;
+  checkInAtIso: string | null;
   checkOutTime: string | null;
   selfieRequired: boolean;
   workers: WorkerRow[];
@@ -22,7 +23,7 @@ type Props = {
 };
 
 /** The whole supervisor screen: who/where, today's status, ONE big button. */
-export function AttendanceHome({ name, sites, defaultSiteId, action, windowLabel, checkInTime, checkOutTime, selfieRequired, workers, marks, dates }: Props) {
+export function AttendanceHome({ name, sites, defaultSiteId, action, windowLabel, checkInTime, checkInAtIso, checkOutTime, selfieRequired, workers, marks, dates }: Props) {
   const router = useRouter();
   const [siteId, setSiteId] = useState(defaultSiteId);
   const [open, setOpen] = useState(false);
@@ -85,6 +86,7 @@ export function AttendanceHome({ name, sites, defaultSiteId, action, windowLabel
           siteId={site.id}
           siteName={site.name}
           selfieRequired={selfieRequired}
+          checkInAtIso={checkInAtIso}
           onClose={(done) => {
             setOpen(false);
             if (done) router.refresh();

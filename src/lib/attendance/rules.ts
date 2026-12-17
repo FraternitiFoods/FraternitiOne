@@ -125,7 +125,15 @@ export function isLate(checkIn: Date, shiftStart: string, lateAfterMinutes: numb
   return istMinutes(checkIn) > hhmm(shiftStart) + lateAfterMinutes;
 }
 
-export type DayType = "FULL" | "HALF" | "SHORT" | "ABSENT";
+/** "3 घंटे 20 मिनट" for the Check Out confirm screen (display only; the server clock decides the real hours). */
+export function formatElapsed(ms: number): [string, string] {
+  const total = Math.max(0, Math.floor(ms / 60_000));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return [`${h} घंटे ${m} मिनट`, `${h} h ${m} min`];
+}
+
+export type DayType ="FULL" | "HALF" | "SHORT" | "ABSENT";
 
 export function computeDay(params: { checkIn: Date; checkOut: Date; halfDayMinHours: number; fullDayMinHours: number }): { hoursWorked: number; dayType: DayType } {
   const hours = Math.max(0, (params.checkOut.getTime() - params.checkIn.getTime()) / 3_600_000);

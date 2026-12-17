@@ -22,12 +22,15 @@ const settings = {
   shiftStart: "09:30", lateAfterMinutes: 0, halfDayMinHours: 4, fullDayMinHours: 7, radiusDefaultM: 200, weakGpsAccuracyM: 100,
   photoRetentionDays: 90, selfieRequired: true, deviceLock: true, allowWithoutLocation: false, adminCanMark: false,
   presenceWindows: [{ start: "15:30", end: "17:00" }, { start: "12:00", end: "13:30" }],
+  summaryEmails: ["Admin@Fraterniti.co.in", "admin@fraterniti.co.in"],
 };
 
 describe("parseSettingsInput", () => {
   it("accepts defaults and sorts windows", () => {
     const r = parseSettingsInput(settings);
     expect(r.ok && r.data.presenceWindows[0].start).toBe("12:00");
+    expect(r.ok && r.data.summaryEmails).toEqual(["admin@fraterniti.co.in"]);
+    expect(parseSettingsInput({ ...settings, summaryEmails: ["not-an-email"] }).ok).toBe(false);
   });
   it("rejects overlapping, reversed or malformed windows and half > full", () => {
     expect(parseSettingsInput({ ...settings, presenceWindows: [{ start: "12:00", end: "14:00" }, { start: "13:00", end: "15:00" }] }).ok).toBe(false);

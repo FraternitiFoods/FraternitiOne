@@ -297,3 +297,6 @@ Clean up afterwards: delete the test supervisor/workers/days (Supervisors page c
 - [ ] Tell supervisors: no incognito, do not clear browser data (else Admin must reset the phone).
 - [ ] Owner yes to run both migrations on PROD (`20261216120000_attendance`, then `20261216150000_attendance_thumb`) BEFORE the code is pushed; then push (new-main = production deploy, needs a fresh yes); `CRON_SECRET` must exist on Vercel for the new cron.
 - [ ] Decide: XLSX export (needs a new dependency) and an Admin screen to edit old worker marks, if wanted.
+
+### Update 2026-12-17: Check Out confirm + nightly summary email
+Check Out asks for confirmation before camera/GPS. The 02:00 IST cron now also emails Admin yesterday's summary to `AttSetting.summaryEmails` (Settings page, with a Test email button). Needs prod migration `20261217120000_attendance_summary` before the push, and `RESEND_API_KEY` / `EMAIL_FROM` on Vercel. Known limit: a night shift still open at 02:00 is not listed as "no checkout" until the cron closes it 14 h after check in.

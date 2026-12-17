@@ -4,16 +4,32 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, Check, MapPin } from "lucide-react";
 import { acceptAttendanceConsent } from "../actions";
 import { compressToJpeg, drawableFromFile, drawableFromVideo, getDeviceId, readGps, THUMB_OPTS, type GpsFix } from "@/lib/attendance/client-capture";
+import { formatElapsed, istClock, istDateKey } from "@/lib/attendance/rules";
 
-type Phase = "consent" | "camera" | "fallback" | "working" | "done" | "error";
-type Props = { type: "CHECK_IN" | "PRESENCE" | "CHECK_OUT"; siteId: string; siteName: string; selfieRequired: boolean; onClose: (done: boolean) => void };
+type Phase = "consent" | "confirm" | "camera" | "fallback" | "working" | "done" | "error";
+type Props = {
+  type: "CHECK_IN" | "PRESENCE" | "CHECK_OUT";
+  siteId: string;
+  siteName: string;
+  selfieRequired: boolean;
+  /** ISO time of today's check in; only used for the Check Out confirm screen. */
+  checkInAtIso: string | null;
+  onClose: (done: boolean) => void;
+};
 
 const CONSENT_KEY = "fo_att_consent";
 const LABEL = { CHECK_IN: ["चेक इन", "Check In"], PRESENCE: ["प्रेज़ेंस चेक", "Presence Check"], CHECK_OUT: ["चेक आउट", "Check Out"] } as const;
 
 /** Full-screen capture: camera -> one big round button -> GPS + upload -> green tick. Nothing is lost on a bad network: Retry reuses the photo and GPS in memory. */
-export function CaptureFlow({ type, siteId, siteName, selfieRequired, onClose }: Props) {
+export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtIso, onClose }: Props) {
   const [phase, setPhase] = useState<Phase>("consent");
+  // Shown on the Check Out confirm screen only. Read once when the screen opens (display, not a rule).
+  const [since] = useState(() => {
+    if (type !== "CHECK_OUT" || !checkInAtIso) return null;
+    const at = new Date(checkInAtIso);
+    const now = new Date();
+    return { clock: istClock(at), date: istDateKey(at) === istDateKey(now) ? null : istDateKey(at), elapsed: formatElapsed(now.getTime() - at.getTime()) };
+  });
   const [message, setMessage] = useState<[string, string] | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [doneTime, setDoneTime] = useState("");
@@ -117,7 +133,14 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, onClose }:
     }
   }, [selfieRequired, send]);
 
-  // Consent once per phone, then straight into the camera.
+  // Check Out asks "are you sure?" first (a wrong tap cannot be undone by the supervisor); the others go straight in.
+  // GPS and camera start only after the answer, so a "No" never touches them.
+  const begin = useCallback(() => {
+    if (type === "CHECK_OUT") setPhase("confirm");
+    else void startCamera();
+  }, [type, startCamera]);
+
+  // Consent once per phone, then the confirm screen (Check Out) or straight into the camera.
   useEffect(() => {
     let accepted = false;
     try {
@@ -127,7 +150,7 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, onClose }:
     }
     // Mount-only kickoff of the camera + GPS (external browser APIs); runs once.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (accepted) void startCamera();
+    if (accepted) begin();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function acceptConsent() {
@@ -137,7 +160,7 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, onClose }:
       /* ignore */
     }
     void acceptAttendanceConsent();
-    void startCamera();
+    begin();
   }
 
   async function takePhoto() {
@@ -194,6 +217,24 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, onClose }:
             <p className="text-sm text-muted-foreground">Camera and location are used only when you tap Check In, Presence Check or Check Out. Never in the background.</p>
             <button type="button" onClick={acceptConsent} className="min-h-16 w-full rounded-2xl bg-primary px-6 text-xl font-semibold text-primary-foreground">
               ठीक है<span className="block text-sm font-normal">OK, continue</span>
+            </button>
+          </>
+        )}
+
+        {phase === "confirm" && (
+          <>
+            <p className="text-2xl font-semibold">पक्का चेक आउट करना है?<span className="block text-sm font-normal text-muted-foreground">Sure you want to Check Out?</span></p>
+            {since && (
+              <p className="text-base">
+                चेक इन {since.date ? `${since.date} ` : ""}{since.clock} · अब तक {since.elapsed[0]}
+                <span className="block text-xs text-muted-foreground">Checked in {since.date ? `${since.date} ` : ""}{since.clock} · so far {since.elapsed[1]}</span>
+              </p>
+            )}
+            <button type="button" onClick={() => void startCamera()} className="min-h-16 w-full rounded-2xl bg-amber-600 px-6 text-xl font-semibold text-white">
+              हाँ, चेक आउट<span className="block text-sm font-normal">Yes, Check Out</span>
+            </button>
+            <button type="button" onClick={() => onClose(false)} className="min-h-16 w-full rounded-2xl border px-6 text-xl font-semibold">
+              नहीं, वापस<span className="block text-sm font-normal text-muted-foreground">No, go back</span>
             </button>
           </>
         )}

@@ -53,6 +53,7 @@ export async function SupervisorHome({ userId, name, allSites = false }: { userI
       action={nextAction(day, !!open)}
       windowLabel={open ? `${open.start} - ${open.end}` : null}
       checkInTime={day?.checkInAt ? istClock(day.checkInAt) : null}
+      checkInAtIso={day?.checkInAt ? day.checkInAt.toISOString() : null}
       checkOutTime={day?.checkOutAt ? istClock(day.checkOutAt) : null}
       selfieRequired={settings.selfieRequired}
       workers={workers}
