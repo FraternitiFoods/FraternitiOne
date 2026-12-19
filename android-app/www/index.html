@@ -6,15 +6,17 @@
 <title>M0 tracking test</title>
 <style>
   body { font-family: system-ui, sans-serif; margin: 16px; }
-  input, button { font-size: 16px; padding: 10px; width: 100%; box-sizing: border-box; margin: 6px 0; }
+  input, button { font-size: 16px; padding: 10px; width: 100%; box-sizing: border-box; margin: 5px 0; }
   pre { background: #f2f2f2; padding: 8px; font-size: 13px; white-space: pre-wrap; }
 </style>
 </head>
 <body>
-<h3>M0 background tracking test</h3>
+<h3>M0 native tracking test</h3>
 <input id="url" placeholder="https://xxxx.ngrok-free.dev">
 <input id="token" placeholder="test token">
-<button id="start">Start tracking</button>
+<button id="perm">1. Permissions (location + all the time + notifications)</button>
+<button id="battery">2. Battery: set to Unrestricted / not optimized</button>
+<button id="start">3. Start tracking</button>
 <button id="stop">Stop tracking</button>
 <pre id="out">idle</pre>
 <pre id="log">log</pre>
@@ -22,81 +24,56 @@
 <script>
 const $ = (id) => document.getElementById(id);
 let logLines = [];
-const log = (m) => { logLines.push(new Date().toLocaleTimeString() + " " + m); logLines = logLines.slice(-12); const el = document.getElementById("log"); if (el) el.textContent = logLines.join(String.fromCharCode(10)); };
+const log = (m) => {
+  logLines.push(new Date().toLocaleTimeString() + " " + m);
+  logLines = logLines.slice(-10);
+  $("log").textContent = logLines.join(String.fromCharCode(10));
+};
 window.addEventListener("error", (e) => log("JS error: " + e.message));
 window.addEventListener("unhandledrejection", (e) => log("Promise error: " + (e.reason && (e.reason.message || e.reason.code || e.reason))));
-log("page loaded; Capacitor=" + (typeof Capacitor) + (typeof Capacitor !== "undefined" ? " platform=" + Capacitor.getPlatform() : ""));
-const BG = Capacitor.registerPlugin("BackgroundGeolocation");
-const HEARTBEAT_MS = 5 * 60 * 1000;
-let watcherId = null;
-let heartbeatTimer = null;
-let sent = 0, failed = 0, lastFix = "-";
-let queue = [];
-try { queue = JSON.parse(localStorage.getItem("q") || "[]"); } catch (e) { queue = []; }
+
+const Tracker = Capacitor.registerPlugin("Tracker");
+const NL = String.fromCharCode(10);
+const clock = (ms) => (ms ? new Date(ms).toLocaleTimeString() : "-");
 $("url").value = localStorage.getItem("url") || "";
 $("token").value = localStorage.getItem("token") || "";
 
-const save = () => { try { localStorage.setItem("q", JSON.stringify(queue.slice(-500))); } catch (e) {} };
-const draw = () => { $("out").textContent = (watcherId ? "TRACKING" : "idle") + "\nsent: " + sent + "  failed: " + failed + "  queued: " + queue.length + "\nlast fix: " + lastFix; };
-
-async function flush() {
-  const url = $("url").value.trim().replace(/\/$/, "");
-  const token = $("token").value.trim();
-  if (!url || !queue.length) return draw();
-  const batch = queue.slice(0, 50);
+async function draw() {
   try {
-    // Native HTTP (not the WebView fetch): Android throttles WebView requests after ~5 min in the background.
-    const r = await capacitorExports.CapacitorHttp.post({
-      url: url + "/api/tmp-ping",
-      headers: { "content-type": "application/json", "x-ping-token": token, "ngrok-skip-browser-warning": "1" },
-      data: { points: batch },
-    });
-    if (r.status < 200 || r.status >= 300) throw new Error("http " + r.status);
-    queue = queue.slice(batch.length);
-    sent += batch.length;
-  } catch (e) { failed++; log("send failed: " + (e && (e.message || e.code) || e)); }
-  save(); draw();
+    const s = await Tracker.status();
+    const p = await Tracker.permissions();
+    $("out").textContent =
+      (s.enabled ? "TRACKING (native service)" : "idle") + NL +
+      "sent: " + s.sent + "  failed: " + s.failed + "  queued: " + s.queued + NL +
+      "last fix: " + clock(s.lastFixAt) + "  last upload: " + clock(s.lastSendAt) + NL +
+      "last error: " + (s.lastError || "-") + NL +
+      "perm location=" + p.location + " allTheTime=" + p.background + " notif=" + p.notifications + NL +
+      "GPS on=" + p.gpsOn + "  battery unrestricted=" + p.batteryUnrestricted;
+  } catch (e) { $("out").textContent = "status failed: " + (e.message || e); }
 }
 
-function onPoint(loc, kind) {
-  lastFix = new Date(loc.time).toLocaleTimeString() + " (" + kind + ")";
-  queue.push({ lat: loc.latitude, lng: loc.longitude, acc: loc.accuracy, t: loc.time, sim: !!loc.simulated, kind });
-  save(); void flush();
-}
-
-// The plugin only emits when the phone moves >= distanceFilter. Heartbeat asks for one fresh fix while standing still.
-function heartbeat() {
-  let got = false;
-  BG.addWatcher({ requestPermissions: false, stale: false, distanceFilter: 0 }, (loc, err) => {
-    if (err || got || !loc) return;
-    got = true;
-    onPoint(loc, "heartbeat");
-  }).then((id) => setTimeout(() => BG.removeWatcher({ id }), 20000));
-}
-
-$("start").onclick = async () => {
-  log("Start pressed");
-  try {
-  localStorage.setItem("url", $("url").value); localStorage.setItem("token", $("token").value);
-  if (watcherId) return;
-  watcherId = await BG.addWatcher(
-    { backgroundTitle: "Fraterniti Attendance", backgroundMessage: "Live tracking is ON until you Check Out.", requestPermissions: true, stale: false, distanceFilter: 50 },
-    (loc, err) => {
-      if (err) { log("location error: " + err.code); if (err.code === "NOT_AUTHORIZED") BG.openSettings(); return; }
-      if (loc) { log("fix move"); onPoint(loc, "move"); }
-    });
-  log("watcher added: " + watcherId);
-  heartbeatTimer = setInterval(heartbeat, HEARTBEAT_MS);
-  heartbeat();
+async function run(label, fn) {
+  log(label);
+  try { await fn(); } catch (e) { log(label + " failed: " + (e && (e.message || e.code) || e)); }
   draw();
-  } catch (e) { log("Start failed: " + (e && (e.message || e.code) || e)); }
-};
-$("stop").onclick = async () => {
-  if (watcherId) await BG.removeWatcher({ id: watcherId });
-  watcherId = null; clearInterval(heartbeatTimer); draw();
-};
-setInterval(flush, 30000);
+}
+
+$("perm").onclick = () => run("permissions", async () => {
+  await Tracker.requestLocation();
+  await Tracker.requestBackground();
+  await Tracker.requestNotifications();
+});
+$("battery").onclick = () => run("battery settings", () => Tracker.openBatterySettings());
+$("start").onclick = () => run("start", async () => {
+  localStorage.setItem("url", $("url").value);
+  localStorage.setItem("token", $("token").value);
+  await Tracker.start({ url: $("url").value, token: $("token").value, distanceM: 50, heartbeatSec: 300, intervalSec: 60 });
+});
+$("stop").onclick = () => run("stop", () => Tracker.stop());
+
+log("page loaded; platform=" + Capacitor.getPlatform());
 draw();
+setInterval(draw, 2000);
 </script>
 </body>
 </html>
