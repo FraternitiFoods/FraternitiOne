@@ -69,3 +69,6 @@ All code is written (see plan.md entry "Live tracking M1-M3 built"). Checks: typ
 4. GitHub settings by the owner: default branch -> new-main, secret CRON_SECRET (same as Vercel).
 5. Owner rollout: Settings > Live tracking ON, Admin "reset phone" per supervisor, install APK, Neon paid plan.
 Still untested on phone: setup card flow, GPS/battery popups, check-in from the app, Live Map, gap email, "all the time" optional behaviour, reboot, Vivo/Oppo.
+
+## UPDATE 2026-12-19 late night: DEPLOYED (tracking switch still OFF)
+Prod migration applied, code pushed (89fa68f) and PROMOTED to fraterniti.one (the 12-19 rollback had pinned the domain; after any future rollback remember Vercel will not auto-promote new deployments: use `npx vercel promote <url>`). APK run 50480735003 is green. Remaining: owner rollout steps and a first real-phone test of the new setup card / check-in / Live Map / gap email. Rollback target if needed: fraterniti-one-kay4g5kb6.
