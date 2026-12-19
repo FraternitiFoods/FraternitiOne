@@ -51,3 +51,12 @@ Delete `src/app/api/tmp-ping/`, `.local-uploads/tmp-ping.jsonl`, `TMP_PING_TOKEN
 - Commit and push only when the owner says yes in the current chat (push to `new-main` = prod deploy). The owner said "har cheej ke lie yes" for this M0 loop, but the permission classifier still blocked pushes without an explicit yes in that turn, so ask once per push in one short line.
 - Prod DB only via `npx tsx scripts/prod-db.ts` (writes need `--owner-ok` and a yes for that action). Never print `.env` values. Do not use `2>NUL` in the Bash tool (it created a stray `NUL` file once).
 - Log every change in `plan.md` -> "## Progress log" in the same session.
+
+## UPDATE 2026-12-19 evening: M0 PASSED (Samsung A52)
+Own native plugin built and tested (commit 70c364b, APK run 50473238347). Result: app swiped away, notification/service kept running, heartbeats every ~5 min kept being created; with no network (outside Wi-Fi, mobile data probably off) uploads failed (`failed: 11`, about one per minute) and the queue was delivered on return (`sent: 4, queued: 0`). So: swipe survival + offline queue both work.
+Still untested (do before M4 rollout): long walk with screen locked (50 m "move" points), phone reboot (no boot receiver exists yet), Vivo/Oppo battery killers, Android 12+ background restart of the foreground service (error would show in `lastError`).
+Known detail: stationary heartbeat fixes can have 60-75 m accuracy with screen off; phone clock was ~50 s ahead of the laptop, so the server must use its own clock.
+
+### M1 design note (decide when starting M1)
+The native service currently posts to `/api/tmp-ping` with a shared token. For the real `POST /api/attendance/ping` it needs auth that works with the app closed. Recommended: at Check-In the server issues a short-lived, revocable **tracking token** bound to that AttDay (stored hashed), the page passes it to `Tracker.start({url, token})`, the server rejects it after Check-Out / day close / 14 h, and the 4xx response tells the service to stop itself (set `enabled=false`, `stopSelf`). Do NOT reuse the session cookie (expires, wider scope). The service needs: stop-on-4xx, optional `Authorization: Bearer`, endpoint path from config instead of hard-coded `/api/tmp-ping`.
+Then remove `src/app/api/tmp-ping`, `.local-uploads/tmp-ping.jsonl` and `TMP_PING_TOKEN` from `.env` once the real endpoint replaces it.
