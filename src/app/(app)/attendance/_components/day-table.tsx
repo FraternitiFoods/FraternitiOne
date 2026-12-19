@@ -46,6 +46,15 @@ export function DayTable({ rows, showDate = false, actions }: { rows: DayRow[]; 
                   {r.strip.map((s) => <span key={s.label} className={s.state === "bad" ? "font-semibold text-red-700" : s.state === "idle" ? "text-muted-foreground" : ""}>{s.label}</span>)}
                 </div>
                 <div className="text-xs text-muted-foreground">{r.hoursWorked != null ? `${r.hoursWorked} h · ` : ""}{r.dayType ? TYPE_LABEL[r.dayType] : r.status}{r.late ? " · late" : ""}</div>
+                {r.tracking && (
+                  <div className={`mt-1 text-xs font-medium ${r.tracking.status === "SIGNAL_LOST" ? "text-red-700" : r.tracking.status === "AWAY" ? "text-amber-700" : "text-emerald-700"}`}>
+                    {r.tracking.status === "SIGNAL_LOST"
+                      ? `Signal lost · ${r.tracking.ago}`
+                      : r.tracking.status === "NO_DATA"
+                        ? "Waiting for location"
+                        : `${r.tracking.distanceM != null ? `${Math.round(r.tracking.distanceM)} m from site` : "On map"}${r.tracking.status === "AWAY" ? " · away" : ""} · ${r.tracking.ago}`}
+                  </div>
+                )}
               </td>
               <td className="px-3 py-2">
                 <div className="flex flex-wrap gap-1">

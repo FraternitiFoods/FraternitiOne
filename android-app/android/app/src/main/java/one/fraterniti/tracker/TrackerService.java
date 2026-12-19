@@ -150,6 +150,7 @@ public class TrackerService extends Service {
         SharedPreferences p = TrackerStore.prefs(this);
         String url = p.getString("url", "");
         String token = p.getString("token", "");
+        String path = p.getString("path", "/api/attendance/ping");
         if (url.isEmpty()) return;
         for (int round = 0; round < 5; round++) {
             List<String> batch = TrackerStore.peek(this, 50);
@@ -159,13 +160,13 @@ public class TrackerService extends Service {
                 JSONArray arr = new JSONArray();
                 for (String line : batch) arr.put(new JSONObject(line));
                 byte[] body = new JSONObject().put("points", arr).toString().getBytes(StandardCharsets.UTF_8);
-                c = (HttpURLConnection) new URL(url + "/api/tmp-ping").openConnection();
+                c = (HttpURLConnection) new URL(url + path).openConnection();
                 c.setRequestMethod("POST");
                 c.setConnectTimeout(15_000);
                 c.setReadTimeout(15_000);
                 c.setDoOutput(true);
                 c.setRequestProperty("content-type", "application/json");
-                c.setRequestProperty("x-ping-token", token);
+                c.setRequestProperty("authorization", "Bearer " + token);
                 c.setRequestProperty("ngrok-skip-browser-warning", "1");
                 try (OutputStream out = c.getOutputStream()) {
                     out.write(body);
@@ -175,6 +176,13 @@ public class TrackerService extends Service {
                     TrackerStore.drop(this, batch.size());
                     TrackerStore.addCount(this, "sent", batch.size());
                     p.edit().putLong("lastSendAt", System.currentTimeMillis()).putString("lastError", "").apply();
+                } else if (code == 401 || code == 403 || code == 410) {
+                    // The server ended tracking (checked out, day closed, tracking switched off): stop for good and forget the queue.
+                    TrackerStore.drop(this, Integer.MAX_VALUE);
+                    TrackerStore.setError(this, "stopped by server (http " + code + ")");
+                    p.edit().putBoolean("enabled", false).apply();
+                    stopSelf();
+                    return;
                 } else {
                     TrackerStore.addCount(this, "failed", 1);
                     TrackerStore.setError(this, "http " + code);

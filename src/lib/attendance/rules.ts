@@ -19,6 +19,8 @@ export const EVENT_FLAGS = {
   NO_CHECKOUT: "No checkout",
   HOLIDAY_WORK: "Holiday work",
   MISSED_PRESENCE: "Missed presence check",
+  FAKE_GPS: "Fake GPS",
+  TRACKING_GAP: "Tracking gap",
 } as const;
 
 /** Flags that put a day in the Admin review queue. (Weak GPS and Holiday work only inform.) */

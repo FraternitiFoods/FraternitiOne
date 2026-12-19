@@ -6,6 +6,7 @@ import { cn } from "cn";
 
 const TABS = [
   { href: "/attendance", label: "Today", exact: true },
+  { href: "/attendance/live", label: "Live Map" },
   { href: "/attendance/review", label: "Review", badge: true },
   { href: "/attendance/month", label: "Month" },
   { href: "/attendance/workers-report", label: "Workers" },

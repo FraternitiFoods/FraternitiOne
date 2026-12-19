@@ -1836,10 +1836,22 @@ model AttDay {
   reviewedBy   String?
   reviewedAt   DateTime?
   reviewReason String?
+  /// Live tracking (see HANDOFF-live-tracking.md). Latest point, so Today / Live Map never scan the breadcrumbs.
+  lastLat           Float?
+  lastLng           Float?
+  lastAccuracyM     Float?
+  lastDistanceM     Float?
+  lastPingAt        DateTime?
+  /// sha256 of the phone's tracking token (issued at Check In, cleared at Check Out / day close). Never the token itself.
+  trackingTokenHash String?   @unique
+  /// When the "no signal for N minutes" alert was last sent for this day (also shows the "Tracking gap" flag).
+  gapAlertedAt      DateTime?
+  fakeGpsSeen       Boolean   @default(false)
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
 
   events AttEvent[]
+  pings  AttLocationPing[]
 
   @@unique([userId, date])
   @@index([siteId, date])
@@ -1873,6 +1885,26 @@ model AttEvent {
 
   @@index([dayId])
   @@index([serverTime])
+}
+
+/// One breadcrumb of live tracking. Deleted by the nightly cron after AttSetting.breadcrumbRetentionDays.
+model AttLocationPing {
+  id                String   @id @default(cuid())
+  dayId             String
+  day               AttDay   @relation(fields: [dayId], references: [id], onDelete: Cascade)
+  lat               Float
+  lng               Float
+  accuracyM         Float?
+  distanceFromSiteM Float?
+  /// Phone's time, clamped by the server (never in the future, never before check in).
+  recordedAt        DateTime
+  receivedAt        DateTime @default(now())
+  simulated         Boolean  @default(false)
+  kind              String?
+
+  /// A retried upload of the same point is ignored.
+  @@unique([dayId, recordedAt])
+  @@index([recordedAt])
 }
 
 model AttWorker {
@@ -1929,5 +1961,9 @@ model AttSetting {
   summaryEmails        String[] @default([])
   /// IST date the last summary was sent for, so a cron retry never sends it twice.
   lastSummaryFor       DateTime? @db.Date
+  /// Live location tracking from Check In to Check Out (APK only). OFF by default so deploying the code changes nothing.
+  liveTrackingEnabled     Boolean @default(false)
+  signalGapFlagMinutes    Int     @default(20)
+  breadcrumbRetentionDays Int     @default(30)
   updatedAt            DateTime @updatedAt
 }

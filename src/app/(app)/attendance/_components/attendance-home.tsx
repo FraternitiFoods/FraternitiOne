@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CaptureFlow } from "./capture-flow";
+import { TrackerPanel } from "./tracker-panel";
 import { WorkersCard, type WorkerRow } from "./workers-card";
 import type { Mark } from "@/lib/attendance/workers";
 
@@ -17,16 +18,21 @@ type Props = {
   checkInAtIso: string | null;
   checkOutTime: string | null;
   selfieRequired: boolean;
+  /** Live tracking is ON and this is a tracked supervisor: Check In needs the Android app and its one-time setup. */
+  tracked: boolean;
   workers: WorkerRow[];
   marks: { today: Record<string, Mark>; yesterday: Record<string, Mark> };
   dates: { today: string; yesterday: string };
 };
 
 /** The whole supervisor screen: who/where, today's status, ONE big button. */
-export function AttendanceHome({ name, sites, defaultSiteId, action, windowLabel, checkInTime, checkInAtIso, checkOutTime, selfieRequired, workers, marks, dates }: Props) {
+export function AttendanceHome({ name, sites, defaultSiteId, action, windowLabel, checkInTime, checkInAtIso, checkOutTime, selfieRequired, tracked, workers, marks, dates }: Props) {
   const router = useRouter();
   const [siteId, setSiteId] = useState(defaultSiteId);
   const [open, setOpen] = useState(false);
+  const [trackerReady, setTrackerReady] = useState(!tracked);
+  const onTrackerReady = useCallback((ready: boolean) => setTrackerReady(ready), []);
+  const blocked = tracked && action === "CHECK_IN" && !trackerReady; // Check Out and Presence are never blocked
   const site = sites.find((s) => s.id === siteId) ?? sites[0];
 
   const status =
@@ -55,6 +61,8 @@ export function AttendanceHome({ name, sites, defaultSiteId, action, windowLabel
         {status[1] && <div className="text-xs text-muted-foreground">{status[1]}</div>}
       </div>
 
+      <TrackerPanel tracked={tracked} checkedIn={action === "PRESENCE" || action === "CHECK_OUT"} onReady={onTrackerReady} />
+
       {action === "PRESENCE" && (
         <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-900" role="status">
           <div className="text-lg font-semibold">अभी प्रेज़ेंस चेक का समय है ({windowLabel})</div>
@@ -70,8 +78,9 @@ export function AttendanceHome({ name, sites, defaultSiteId, action, windowLabel
       ) : (
         <button
           type="button"
+          disabled={blocked}
           onClick={() => setOpen(true)}
-          className={`min-h-28 w-full rounded-3xl px-6 text-3xl font-bold text-white shadow-lg active:scale-[0.98] ${action === "CHECK_IN" ? "bg-emerald-600" : action === "PRESENCE" ? "bg-sky-600" : "bg-amber-600"}`}
+          className={`min-h-28 w-full disabled:opacity-40 rounded-3xl px-6 text-3xl font-bold text-white shadow-lg active:scale-[0.98] ${action === "CHECK_IN" ? "bg-emerald-600" : action === "PRESENCE" ? "bg-sky-600" : "bg-amber-600"}`}
         >
           {action === "CHECK_IN" ? "चेक इन" : action === "PRESENCE" ? "प्रेज़ेंस चेक" : "चेक आउट"}
           <span className="block text-base font-normal">{action === "CHECK_IN" ? "Check In" : action === "PRESENCE" ? "Presence Check" : "Check Out"}</span>

@@ -2,6 +2,13 @@
   "appId": "one.fraterniti.tracker",
   "appName": "Fraterniti Tracker",
   "webDir": "www",
-  "android": { "useLegacyBridge": true },
-  "plugins": { "CapacitorHttp": { "enabled": true } }
+  "server": {
+    "url": "https://fraterniti.one",
+    "allowNavigation": ["fraterniti.one"]
+  },
+  "android": {
+    "useLegacyBridge": true,
+    "appendUserAgent": "FraternitiTracker/1"
+  },
+  "plugins": { "CapacitorHttp": { "enabled": false } }
 }

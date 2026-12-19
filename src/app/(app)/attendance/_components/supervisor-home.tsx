@@ -56,6 +56,7 @@ export async function SupervisorHome({ userId, name, allSites = false }: { userI
       checkInAtIso={day?.checkInAt ? day.checkInAt.toISOString() : null}
       checkOutTime={day?.checkOutAt ? istClock(day.checkOutAt) : null}
       selfieRequired={settings.selfieRequired}
+      tracked={settings.liveTrackingEnabled && !allSites}
       workers={workers}
       marks={marks}
       dates={dates}

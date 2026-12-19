@@ -3,7 +3,8 @@ import "server-only";
 import type { AttDay, AttEvent } from "@prisma/client";
 import { db } from "@/lib/db";
 import { dayFlags, dayStrip, monthCell, monthDateKeys, monthTotals, type MonthCode } from "./admin-rules";
-import { dbDateOf, isSunday, istDateKey, windowStatuses, type WindowStatus } from "./rules";
+import { dbDateOf, EVENT_FLAGS, isSunday, istClock, istDateKey, windowStatuses, type WindowStatus } from "./rules";
+import { ago, trackingStatus, type TrackingStatus } from "./tracking";
 import { windowsOf } from "./settings-shape";
 import { getAttendanceSettings } from "./settings";
 
@@ -26,11 +27,15 @@ export type DayRow = {
   flags: string[];
   strip: ReturnType<typeof dayStrip>;
   events: { id: string; type: AttEvent["type"]; time: string; hasPhoto: boolean; distanceM: number | null }[];
+  /** Live tracking of a still-open day (null when tracking is off or the day is closed). */
+  tracking: { status: TrackingStatus; distanceM: number | null; lastSeenClock: string | null; ago: string } | null;
 };
 
 type DayWithRefs = AttDay & { user: { name: string; username: string | null }; site: { name: string }; events: AttEvent[] };
 
-function toRow(day: DayWithRefs, windowsJson: unknown, now: Date): DayRow {
+type TrackCtx = { enabled: boolean; gapMinutes: number; radiusBySite: Map<string, number> };
+
+function toRow(day: DayWithRefs, windowsJson: unknown, now: Date, track: TrackCtx): DayRow {
   const dateKey = day.date.toISOString().slice(0, 10);
   const presenceIdx = day.events.flatMap((e) => (e.type === "PRESENCE" && e.windowIndex !== null ? [e.windowIndex] : []));
   const statuses: WindowStatus[] = windowStatuses({ dateKey, now, windows: windowsOf(windowsJson), checkInAt: day.checkInAt, checkOutAt: day.checkOutAt, presenceIdx });
@@ -49,7 +54,7 @@ function toRow(day: DayWithRefs, windowsJson: unknown, now: Date): DayRow {
     late: day.late,
     reviewStatus: day.reviewStatus,
     reviewReason: day.reviewReason,
-    flags: dayFlags({ status: day.status, events, statuses }),
+    flags: [...dayFlags({ status: day.status, events, statuses }), ...(day.gapAlertedAt ? [EVENT_FLAGS.TRACKING_GAP] : []), ...(day.fakeGpsSeen ? [EVENT_FLAGS.FAKE_GPS] : [])],
     strip: dayStrip({ checkInAt: day.checkInAt, checkOutAt: day.checkOutAt, statuses }),
     events: events.map((e) => ({
       id: e.id,
@@ -58,7 +63,22 @@ function toRow(day: DayWithRefs, windowsJson: unknown, now: Date): DayRow {
       hasPhoto: !!e.photoKey,
       distanceM: e.distanceFromSiteM,
     })),
+    tracking:
+      track.enabled && day.status === "OPEN" && !day.checkOutAt && day.checkInAt && day.trackingTokenHash
+        ? {
+            status: trackingStatus({ distanceM: day.lastDistanceM, radiusM: track.radiusBySite.get(day.siteId) ?? null, lastPingAt: day.lastPingAt, checkInAt: day.checkInAt, now, gapMinutes: track.gapMinutes }),
+            distanceM: day.lastDistanceM,
+            lastSeenClock: day.lastPingAt ? istClock(day.lastPingAt) : null,
+            ago: ago(day.lastPingAt, now),
+          }
+        : null,
   };
+}
+
+async function trackCtx(settings: { liveTrackingEnabled: boolean; signalGapFlagMinutes: number }, days: { siteId: string }[]): Promise<TrackCtx> {
+  const siteIds = [...new Set(days.map((d) => d.siteId))];
+  const geos = settings.liveTrackingEnabled && siteIds.length ? await db.attSiteGeo.findMany({ where: { siteId: { in: siteIds } }, select: { siteId: true, radiusM: true } }) : [];
+  return { enabled: settings.liveTrackingEnabled, gapMinutes: settings.signalGapFlagMinutes, radiusBySite: new Map(geos.map((g) => [g.siteId, g.radiusM])) };
 }
 
 const include = { user: { select: { name: true, username: true } }, site: { select: { name: true } }, events: true } as const;
@@ -67,6 +87,7 @@ export async function getDaysFor(dateKey: string, siteId?: string): Promise<{ ro
   const settings = await getAttendanceSettings();
   const now = new Date();
   const days = await db.attDay.findMany({ where: { date: dbDateOf(dateKey), ...(siteId ? { siteId } : {}) }, include, orderBy: { checkInAt: "asc" } });
+  const track = await trackCtx(settings, days);
   const present = new Set(days.map((d) => d.userId));
   const supervisors = await db.user.findMany({
     where: { role: "SITE_SUPERVISOR", isActive: true, createdAt: { lt: new Date(dbDateOf(dateKey).getTime() + 24 * 3_600_000 - 330 * 60_000) }, ...(siteId ? { attSites: { some: { siteId } } } : { attSites: { some: {} } }) },
@@ -74,7 +95,7 @@ export async function getDaysFor(dateKey: string, siteId?: string): Promise<{ ro
     orderBy: { name: "asc" },
   });
   return {
-    rows: days.map((d) => toRow(d, settings.presenceWindows, now)),
+    rows: days.map((d) => toRow(d, settings.presenceWindows, now, track)),
     notYet: supervisors.filter((s) => !present.has(s.id)).map((s) => ({ id: s.id, name: s.name, sites: s.attSites.map((x) => x.site.name) })),
   };
 }
@@ -83,7 +104,8 @@ export async function getReviewQueue(limit = 100): Promise<DayRow[]> {
   const settings = await getAttendanceSettings();
   const days = await db.attDay.findMany({ where: { reviewStatus: "PENDING" }, include, orderBy: { date: "desc" }, take: limit });
   const now = new Date();
-  return days.map((d) => toRow(d, settings.presenceWindows, now));
+  const track = await trackCtx(settings, days);
+  return days.map((d) => toRow(d, settings.presenceWindows, now, track));
 }
 
 export type MonthGrid = {

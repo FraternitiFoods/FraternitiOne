@@ -1,11 +1,17 @@
 name: Android APK
 
-# Builds the Capacitor tracking app (android-app/) as a debug APK. Runs only when that folder changes, or by hand.
+# Builds the Capacitor tracking app (android-app/) as a debug APK that opens the live site. Runs when that folder changes, or by hand.
+# By hand you can point it at another address (for example an ngrok URL) to test against a local server.
 on:
   push:
     branches: [new-main]
     paths: ["android-app/**", ".github/workflows/android-apk.yml"]
   workflow_dispatch:
+    inputs:
+      app_url:
+        description: "Site the app opens (leave empty for https://fraterniti.one)"
+        required: false
+        default: ""
 
 jobs:
   apk:
@@ -27,6 +33,19 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Point the app at another site (manual runs only)
+        if: ${{ github.event.inputs.app_url != '' }}
+        env:
+          APP_URL: ${{ github.event.inputs.app_url }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const url = process.env.APP_URL.replace(/\/$/, "");
+            const c = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
+            c.server = { url, allowNavigation: [new URL(url).host] };
+            fs.writeFileSync("capacitor.config.json", JSON.stringify(c, null, 2));
+          '
+
       - name: Install web dependencies and sync Capacitor
         run: |
           npm ci
@@ -43,4 +62,4 @@ jobs:
         with:
           name: fraterniti-tracker-debug-apk
           path: android-app/android/app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 14
+          retention-days: 30

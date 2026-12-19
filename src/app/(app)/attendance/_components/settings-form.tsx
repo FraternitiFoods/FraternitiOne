@@ -20,6 +20,7 @@ type Values = {
   deviceLock: boolean;
   allowWithoutLocation: boolean;
   adminCanMark: boolean;
+  liveTrackingEnabled: boolean;
   presenceWindows: Win[];
   summaryEmails: string[];
 };
@@ -38,6 +39,7 @@ const SWITCHES: { key: keyof Values; label: string }[] = [
   { key: "deviceLock", label: "One supervisor = one phone (device lock)" },
   { key: "allowWithoutLocation", label: "Allow saving without location (flagged)" },
   { key: "adminCanMark", label: "Admin can also mark attendance (for testing)" },
+  { key: "liveTrackingEnabled", label: "Live location tracking from Check In to Check Out (supervisors must use the Android app; Admin sees the Live Map; email alert after 20 min of silence)" },
 ];
 
 export function SettingsForm({ initial }: { initial: Values }) {

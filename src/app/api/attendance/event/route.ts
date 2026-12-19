@@ -6,6 +6,7 @@ import { ensureDbAwake } from "@/lib/db";
 import { canUseAttendance } from "@/lib/attendance/access";
 import { getAttendanceSettings } from "@/lib/attendance/settings";
 import { recordAttendanceEvent } from "@/lib/attendance/record-event";
+import { clearTrackingToken, issueTrackingToken } from "@/lib/attendance/tracking-store";
 import { buildAttendancePhotoKey, deleteAttendancePhoto, putAttendancePhoto, thumbKeyOf } from "@/lib/attendance/photo-storage";
 import { createRateLimiter } from "@/lib/onboarding/chat-rate-limit";
 import { MAX_PHOTO_BYTES, MAX_THUMB_BYTES, isPhotoStale, istClock, looksLikeJpeg } from "@/lib/attendance/rules";
@@ -58,6 +59,13 @@ export async function POST(request: NextRequest) {
 
   await ensureDbAwake();
   const settings = await getAttendanceSettings();
+
+  // Live tracking only works from the Android app (the web page cannot track in the background), so a tracked supervisor
+  // must check in from the app. The marker is added to the app's User-Agent (capacitor.config.json); it is a convenience, not a secret.
+  const tracked = settings.liveTrackingEnabled && user.role === "SITE_SUPERVISOR";
+  if (tracked && type === "CHECK_IN" && !(request.headers.get("user-agent") ?? "").includes("FraternitiTracker")) {
+    return reply(409, "Check In ab sirf Fraterniti Tracker app se hoga. App kholkar Check In karo.", { code: "USE_APP" });
+  }
 
   // Photo: validated here (size + real JPEG bytes), then stored privately. Only the key goes to the DB.
   let photoKey: string | null = null;
@@ -126,5 +134,9 @@ export async function POST(request: NextRequest) {
     const status = result.code === "DIFFERENT_PHONE" || result.code === "NOT_ALLOWED" || result.code === "NOT_ASSIGNED" ? 403 : 409;
     return reply(status, result.message, { code: result.code });
   }
-  return NextResponse.json({ ok: true, time: istClock(result.serverTime), type, duplicate: result.duplicate });
+  // The tracking token goes to the phone once, here. A repeated Check In answer (retry) gets a fresh one; Check Out revokes it.
+  let trackingToken: string | undefined;
+  if (tracked && type === "CHECK_IN") trackingToken = await issueTrackingToken(result.dayId);
+  if (tracked && type === "CHECK_OUT") await clearTrackingToken(result.dayId);
+  return NextResponse.json({ ok: true, time: istClock(result.serverTime), type, duplicate: result.duplicate, ...(trackingToken ? { trackingToken } : {}) });
 }

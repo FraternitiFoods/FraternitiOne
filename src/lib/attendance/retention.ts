@@ -35,3 +35,10 @@ export async function purgeOldPhotos(params: {
   }
   return { purged, failed };
 }
+
+/** Live-tracking breadcrumbs older than `breadcrumbRetentionDays` are deleted (the day's "last point" stays on AttDay). */
+export async function purgeOldPings(now: Date = new Date()): Promise<{ purged: number }> {
+  const settings = await db.attSetting.upsert({ where: { id: "default" }, create: { id: "default" }, update: {} });
+  const r = await db.attLocationPing.deleteMany({ where: { recordedAt: { lt: retentionCutoff(now, settings.breadcrumbRetentionDays) } } });
+  return { purged: r.count };
+}

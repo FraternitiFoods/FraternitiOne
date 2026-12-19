@@ -1,0 +1,22 @@
+name: Attendance gap check
+
+# Every ~10 minutes, 08:30-20:30 IST only (so the Neon database can sleep at night), asks the site whether a checked-in supervisor has been silent for too long (live tracking) and, if so, emails the Admin list.
+# Vercel's own cron is daily only, so this is the scheduler. GitHub only runs schedules from the repository's DEFAULT branch.
+# Needs the repository secret CRON_SECRET (same value as the Vercel env var of that name).
+on:
+  schedule:
+    - cron: "*/10 3-14 * * *" # UTC; = 08:30-20:30 IST
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the gap check
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          test -n "$CRON_SECRET" || { echo "CRON_SECRET secret is not set"; exit 1; }
+          curl --fail --silent --show-error --max-time 60 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            https://fraterniti.one/api/cron/attendance-gap

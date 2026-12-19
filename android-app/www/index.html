@@ -3,77 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>M0 tracking test</title>
-<style>
-  body { font-family: system-ui, sans-serif; margin: 16px; }
-  input, button { font-size: 16px; padding: 10px; width: 100%; box-sizing: border-box; margin: 5px 0; }
-  pre { background: #f2f2f2; padding: 8px; font-size: 13px; white-space: pre-wrap; }
-</style>
+<title>Fraterniti Tracker</title>
 </head>
-<body>
-<h3>M0 native tracking test</h3>
-<input id="url" placeholder="https://xxxx.ngrok-free.dev">
-<input id="token" placeholder="test token">
-<button id="perm">1. Permissions (location + all the time + notifications)</button>
-<button id="battery">2. Battery: set to Unrestricted / not optimized</button>
-<button id="start">3. Start tracking</button>
-<button id="stop">Stop tracking</button>
-<pre id="out">idle</pre>
-<pre id="log">log</pre>
-<script src="capacitor.js"></script>
-<script>
-const $ = (id) => document.getElementById(id);
-let logLines = [];
-const log = (m) => {
-  logLines.push(new Date().toLocaleTimeString() + " " + m);
-  logLines = logLines.slice(-10);
-  $("log").textContent = logLines.join(String.fromCharCode(10));
-};
-window.addEventListener("error", (e) => log("JS error: " + e.message));
-window.addEventListener("unhandledrejection", (e) => log("Promise error: " + (e.reason && (e.reason.message || e.reason.code || e.reason))));
-
-const Tracker = Capacitor.registerPlugin("Tracker");
-const NL = String.fromCharCode(10);
-const clock = (ms) => (ms ? new Date(ms).toLocaleTimeString() : "-");
-$("url").value = localStorage.getItem("url") || "";
-$("token").value = localStorage.getItem("token") || "";
-
-async function draw() {
-  try {
-    const s = await Tracker.status();
-    const p = await Tracker.permissions();
-    $("out").textContent =
-      (s.enabled ? "TRACKING (native service)" : "idle") + NL +
-      "sent: " + s.sent + "  failed: " + s.failed + "  queued: " + s.queued + NL +
-      "last fix: " + clock(s.lastFixAt) + "  last upload: " + clock(s.lastSendAt) + NL +
-      "last error: " + (s.lastError || "-") + NL +
-      "perm location=" + p.location + " allTheTime=" + p.background + " notif=" + p.notifications + NL +
-      "GPS on=" + p.gpsOn + "  battery unrestricted=" + p.batteryUnrestricted;
-  } catch (e) { $("out").textContent = "status failed: " + (e.message || e); }
-}
-
-async function run(label, fn) {
-  log(label);
-  try { await fn(); } catch (e) { log(label + " failed: " + (e && (e.message || e.code) || e)); }
-  draw();
-}
-
-$("perm").onclick = () => run("permissions", async () => {
-  await Tracker.requestLocation();
-  await Tracker.requestBackground();
-  await Tracker.requestNotifications();
-});
-$("battery").onclick = () => run("battery settings", () => Tracker.openBatterySettings());
-$("start").onclick = () => run("start", async () => {
-  localStorage.setItem("url", $("url").value);
-  localStorage.setItem("token", $("token").value);
-  await Tracker.start({ url: $("url").value, token: $("token").value, distanceM: 50, heartbeatSec: 300, intervalSec: 60 });
-});
-$("stop").onclick = () => run("stop", () => Tracker.stop());
-
-log("page loaded; platform=" + Capacitor.getPlatform());
-draw();
-setInterval(draw, 2000);
-</script>
+<body style="font-family: system-ui, sans-serif; margin: 24px">
+<h3>Fraterniti Tracker</h3>
+<p>Could not open Fraterniti One. Check your internet and open the app again.</p>
 </body>
 </html>

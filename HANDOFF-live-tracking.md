@@ -60,3 +60,12 @@ Known detail: stationary heartbeat fixes can have 60-75 m accuracy with screen o
 ### M1 design note (decide when starting M1)
 The native service currently posts to `/api/tmp-ping` with a shared token. For the real `POST /api/attendance/ping` it needs auth that works with the app closed. Recommended: at Check-In the server issues a short-lived, revocable **tracking token** bound to that AttDay (stored hashed), the page passes it to `Tracker.start({url, token})`, the server rejects it after Check-Out / day close / 14 h, and the 4xx response tells the service to stop itself (set `enabled=false`, `stopSelf`). Do NOT reuse the session cookie (expires, wider scope). The service needs: stop-on-4xx, optional `Authorization: Bearer`, endpoint path from config instead of hard-coded `/api/tmp-ping`.
 Then remove `src/app/api/tmp-ping`, `.local-uploads/tmp-ping.jsonl` and `TMP_PING_TOKEN` from `.env` once the real endpoint replaces it.
+
+## UPDATE 2026-12-19 night: M1-M3 BUILT, rollout pending
+All code is written (see plan.md entry "Live tracking M1-M3 built"). Checks: typecheck, lint 0 errors, tests 674/674. NOT done / blocked:
+1. This laptop's router DNS (jiofiber) refuses all *.neon.tech hostnames (Google DNS 8.8.8.8 resolves them), so `prisma migrate deploy` could not run on preview. Fix: Wi-Fi DNS to 8.8.8.8 or use a hotspot.
+2. DO NOT push to new-main before the prod migration (`npx tsx scripts/prod-db.ts status`, then `run --owner-ok -- npx prisma migrate deploy` after the owner's yes): the new code reads AttSetting.liveTrackingEnabled and would crash prod (same as 2026-12-18).
+3. After the migration: push, check the APK build (new Java: TrackerPlugin.requestLocationSettings / requestBatteryExemption, TrackerService Bearer + stop-on-401 are uncompiled), download APK from the Actions run.
+4. GitHub settings by the owner: default branch -> new-main, secret CRON_SECRET (same as Vercel).
+5. Owner rollout: Settings > Live tracking ON, Admin "reset phone" per supervisor, install APK, Neon paid plan.
+Still untested on phone: setup card flow, GPS/battery popups, check-in from the app, Live Map, gap email, "all the time" optional behaviour, reboot, Vivo/Oppo.

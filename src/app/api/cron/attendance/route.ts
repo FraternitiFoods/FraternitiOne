@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { ensureDbAwake } from "@/lib/db";
 import { closeForgottenDays } from "@/lib/attendance/close-days";
-import { purgeOldPhotos } from "@/lib/attendance/retention";
+import { purgeOldPhotos, purgeOldPings } from "@/lib/attendance/retention";
 import { sendDailySummary } from "@/lib/attendance/daily-summary";
 import { deleteAttendancePhoto } from "@/lib/attendance/photo-storage";
 
@@ -24,6 +24,7 @@ export async function GET(request: NextRequest) {
   await ensureDbAwake();
   const { closed } = await closeForgottenDays();
   const photos = await purgeOldPhotos({ deleteObject: deleteAttendancePhoto });
+  const pings = await purgeOldPings();
   // The email must never stop the cleanup above (or hide it): a failure is logged and shown in the response.
   let summary: "sent" | "skipped" | "failed" = "skipped";
   try {
@@ -32,5 +33,5 @@ export async function GET(request: NextRequest) {
     summary = "failed";
     console.error("[attendance] daily summary email failed", e);
   }
-  return NextResponse.json({ ok: true, closedDays: closed, photosPurged: photos.purged, photosFailed: photos.failed, summary });
+  return NextResponse.json({ ok: true, closedDays: closed, photosPurged: photos.purged, photosFailed: photos.failed, pingsPurged: pings.purged, summary });
 }

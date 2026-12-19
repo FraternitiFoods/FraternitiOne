@@ -64,6 +64,7 @@ const SettingsSchema = z.object({
   deviceLock: z.boolean(),
   allowWithoutLocation: z.boolean(),
   adminCanMark: z.boolean(),
+  liveTrackingEnabled: z.boolean().default(false),
   presenceWindows: z.array(WindowSchema).max(4),
   summaryEmails: z
     .array(z.string().trim().toLowerCase().pipe(z.email("This email address is not valid.")))

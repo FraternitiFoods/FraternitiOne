@@ -18,6 +18,11 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import com.google.android.gms.common.api.ResolvableApiException;
+import com.google.android.gms.location.LocationRequest;
+import com.google.android.gms.location.LocationServices;
+import com.google.android.gms.location.LocationSettingsRequest;
+import com.google.android.gms.location.Priority;
 
 /** The page's only door to the native tracker. All real work happens in TrackerService. */
 @CapacitorPlugin(
@@ -95,6 +100,7 @@ public class TrackerPlugin extends Plugin {
         }
         SharedPreferences.Editor e = TrackerStore.prefs(c).edit();
         e.putString("url", url);
+        e.putString("path", call.getString("path", "/api/attendance/ping"));
         e.putString("token", call.getString("token", ""));
         e.putInt("distanceM", call.getInt("distanceM", 50));
         e.putInt("heartbeatSec", call.getInt("heartbeatSec", 300));
@@ -105,6 +111,50 @@ public class TrackerPlugin extends Plugin {
         e.putString("lastError", "");
         e.apply();
         ContextCompat.startForegroundService(c, new Intent(c, TrackerService.class));
+        call.resolve();
+    }
+
+    /** One-tap Google popup "Turn on device location?"; falls back to the system Location settings page. */
+    @PluginMethod
+    public void requestLocationSettings(PluginCall call) {
+        LocationRequest req = new LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 60_000L).build();
+        LocationSettingsRequest settingsRequest = new LocationSettingsRequest.Builder().addLocationRequest(req).setAlwaysShow(true).build();
+        LocationServices.getSettingsClient(getContext())
+                .checkLocationSettings(settingsRequest)
+                .addOnSuccessListener(r -> call.resolve())
+                .addOnFailureListener(e -> {
+                    try {
+                        if (e instanceof ResolvableApiException) {
+                            ((ResolvableApiException) e).startResolutionForResult(getActivity(), 9001);
+                        } else {
+                            openLocationSourceSettings();
+                        }
+                    } catch (Exception ex) {
+                        openLocationSourceSettings();
+                    }
+                    call.resolve(); // the page re-reads permissions() every few seconds, so the result shows up on its own
+                });
+    }
+
+    private void openLocationSourceSettings() {
+        Intent i = new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        getContext().startActivity(i);
+    }
+
+    /** One-tap system popup "Allow app to always run in background?"; falls back to the battery settings list. */
+    @PluginMethod
+    public void requestBatteryExemption(PluginCall call) {
+        Context c = getContext();
+        try {
+            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + c.getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+        } catch (Exception e) {
+            Intent i = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+        }
         call.resolve();
     }
 

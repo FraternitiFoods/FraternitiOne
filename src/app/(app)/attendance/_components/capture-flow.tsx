@@ -5,6 +5,7 @@ import { Camera, Check, MapPin } from "lucide-react";
 import { acceptAttendanceConsent } from "../actions";
 import { compressToJpeg, drawableFromFile, drawableFromVideo, getDeviceId, readGps, THUMB_OPTS, type GpsFix } from "@/lib/attendance/client-capture";
 import { formatElapsed, istClock, istDateKey } from "@/lib/attendance/rules";
+import { startTracking, stopTracking } from "@/lib/attendance/native-tracker";
 
 type Phase = "consent" | "confirm" | "camera" | "fallback" | "working" | "done" | "error";
 type Props = {
@@ -89,13 +90,16 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtI
     xhr.onerror = xhr.ontimeout = () => fail("Internet nahi chal raha. Retry dabao. Aapki photo save hai.", "No internet. Press Retry. Your photo is kept.");
     xhr.timeout = 60000;
     xhr.onload = () => {
-      let body: { ok?: boolean; message?: string; time?: string } = {};
+      let body: { ok?: boolean; message?: string; time?: string; trackingToken?: string } = {};
       try {
         body = JSON.parse(xhr.responseText);
       } catch {
         /* non-JSON error page */
       }
       if (xhr.status === 200 && body.ok) {
+        // Live tracking (Android app only; both calls do nothing in a browser): start after Check In, stop at Check Out.
+        if (type === "CHECK_IN" && body.trackingToken) void startTracking(body.trackingToken);
+        if (type === "CHECK_OUT") void stopTracking();
         setDoneTime(body.time ?? "");
         setPhase("done");
       } else if (xhr.status >= 500 || xhr.status === 0) {

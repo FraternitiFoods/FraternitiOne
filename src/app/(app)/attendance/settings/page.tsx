@@ -22,6 +22,7 @@ export default async function AttendanceSettingsPage() {
         deviceLock: s.deviceLock,
         allowWithoutLocation: s.allowWithoutLocation,
         adminCanMark: s.adminCanMark,
+        liveTrackingEnabled: s.liveTrackingEnabled,
         presenceWindows: windowsOf(s.presenceWindows),
         summaryEmails: s.summaryEmails,
       }}
