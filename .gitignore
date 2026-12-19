@@ -73,3 +73,9 @@ reference/Site_Exp_Sheet_export.txt
 
 # Site Expense handoff folder: holds sheet/form IDs and real amounts
 docs/site-expense/
+
+# live tracking M0
+android-app/node_modules
+android-app/android/app/build
+android-app/android/.gradle
+android-app/android/local.properties

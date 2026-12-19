@@ -1,0 +1,14 @@
+{
+  "name": "fraterniti-tracker-android",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Capacitor Android shell for Attendance live tracking (M0 prototype). Not part of the Next.js app.",
+  "dependencies": {
+    "@capacitor-community/background-geolocation": "2.0.0",
+    "@capacitor/android": "9.2.0",
+    "@capacitor/core": "9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.0"
+  }
+}
