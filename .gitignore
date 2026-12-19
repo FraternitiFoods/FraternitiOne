@@ -79,3 +79,6 @@ android-app/node_modules
 android-app/android/app/build
 android-app/android/.gradle
 android-app/android/local.properties
+
+# local-only notes for Claude sessions (not for the repo)
+/HANDOFF-live-tracking.md
