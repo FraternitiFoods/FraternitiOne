@@ -1293,3 +1293,9 @@ Against the *real* prod DB: connected fine (confirming the quota error really wa
 - **Changed:** Edit panel on Attendance > Supervisors has a **Delete** button (two-step confirm). New `deleteSupervisor` action in `attendance/actions.ts`: admin-only, SITE_SUPERVISOR rows only; removes their attendance photos/thumbnails from B2 (best effort, failures logged + noted in the audit event), writes a DELETE audit event, then deletes the user (DB cascade removes their sessions, site links, days, events). Deactivate is still there for keeping history.
 - **Verified:** `typecheck`, `lint` (0 errors). `test` 653/653. **Not verified:** no browser pass; not committed or pushed.
 - **Needs a human:** try deleting a throwaway supervisor on the preview DB.
+
+### 2026-12-19 - Prod /attendance crash: rolled back deployment
+- **Cause:** prod deploy of 2026-12-18 15:02 (`dpl_D2jpS1CG1svZW3zs5Ps3Fn5WxYaN`) read `AttSetting.liveTrackingEnabled`, a column missing on prod DB (Vercel log P2022, digest 57003560). That code and its migration are not in git or the working tree; prod migrations were otherwise up to date (27/27).
+- **Done (owner OK in chat):** `vercel rollback` to the 2026-12-17 deployment `fraterniti-one-kay4g5kb6` (= commit 3594aa8). No DB change.
+- **Verified:** rollback command reported success. **Not verified:** no browser pass.
+- **Needs a human:** open fraterniti.one/attendance and confirm it loads. The 2026-12-18 live-tracking work is not in the repo; if wanted, it must be rebuilt, with an additive migration applied to prod before deploying.
