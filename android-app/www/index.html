@@ -17,10 +17,16 @@
 <button id="start">Start tracking</button>
 <button id="stop">Stop tracking</button>
 <pre id="out">idle</pre>
+<pre id="log">log</pre>
 <script>
+const $ = (id) => document.getElementById(id);
+let logLines = [];
+const log = (m) => { logLines.push(new Date().toLocaleTimeString() + " " + m); logLines = logLines.slice(-12); const el = document.getElementById("log"); if (el) el.textContent = logLines.join(String.fromCharCode(10)); };
+window.addEventListener("error", (e) => log("JS error: " + e.message));
+window.addEventListener("unhandledrejection", (e) => log("Promise error: " + (e.reason && (e.reason.message || e.reason.code || e.reason))));
+log("page loaded; Capacitor=" + (typeof Capacitor) + (typeof Capacitor !== "undefined" ? " platform=" + Capacitor.getPlatform() : ""));
 const BG = Capacitor.registerPlugin("BackgroundGeolocation");
 const HEARTBEAT_MS = 5 * 60 * 1000;
-const $ = (id) => document.getElementById(id);
 let watcherId = null;
 let heartbeatTimer = null;
 let sent = 0, failed = 0, lastFix = "-";
@@ -67,17 +73,21 @@ function heartbeat() {
 }
 
 $("start").onclick = async () => {
+  log("Start pressed");
+  try {
   localStorage.setItem("url", $("url").value); localStorage.setItem("token", $("token").value);
   if (watcherId) return;
   watcherId = await BG.addWatcher(
     { backgroundTitle: "Fraterniti Attendance", backgroundMessage: "Live tracking is ON until you Check Out.", requestPermissions: true, stale: false, distanceFilter: 50 },
     (loc, err) => {
-      if (err) { if (err.code === "NOT_AUTHORIZED") BG.openSettings(); return; }
-      if (loc) onPoint(loc, "move");
+      if (err) { log("location error: " + err.code); if (err.code === "NOT_AUTHORIZED") BG.openSettings(); return; }
+      if (loc) { log("fix move"); onPoint(loc, "move"); }
     });
+  log("watcher added: " + watcherId);
   heartbeatTimer = setInterval(heartbeat, HEARTBEAT_MS);
   heartbeat();
   draw();
+  } catch (e) { log("Start failed: " + (e && (e.message || e.code) || e)); }
 };
 $("stop").onclick = async () => {
   if (watcherId) await BG.removeWatcher({ id: watcherId });
