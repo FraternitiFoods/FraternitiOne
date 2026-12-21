@@ -66,7 +66,7 @@ function toRow(day: DayWithRefs, windowsJson: unknown, now: Date, track: TrackCt
     tracking:
       track.enabled && day.status === "OPEN" && !day.checkOutAt && day.checkInAt && day.trackingTokenHash
         ? {
-            status: trackingStatus({ distanceM: day.lastDistanceM, radiusM: track.radiusBySite.get(day.siteId) ?? null, lastPingAt: day.lastPingAt, checkInAt: day.checkInAt, now, gapMinutes: track.gapMinutes }),
+            status: trackingStatus({ distanceM: day.lastDistanceM, accuracyM: day.lastAccuracyM, radiusM: track.radiusBySite.get(day.siteId) ?? null, lastPingAt: day.lastPingAt, checkInAt: day.checkInAt, now, gapMinutes: track.gapMinutes }),
             distanceM: day.lastDistanceM,
             lastSeenClock: day.lastPingAt ? istClock(day.lastPingAt) : null,
             ago: ago(day.lastPingAt, now),

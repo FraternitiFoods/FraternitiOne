@@ -11,6 +11,8 @@ import { findTrackedDay, storePings } from "@/lib/attendance/tracking-store";
  * Auth is the per-day tracking token issued at Check In. 401/403 tell the app to stop tracking for good; 429/5xx mean "try again later".
  */
 const limiter = createRateLimiter(30, 60_000);
+/** Per IP, checked before anything touches the database: random fake tokens each get their own token bucket, so only this stops junk from waking Neon. Generous because mobile carriers share one IP across many phones. Best effort (in memory, per serverless instance). */
+const ipLimiter = createRateLimiter(300, 60_000);
 const MAX_BODY_BYTES = 64 * 1024;
 const TOKEN_RE = /^Bearer ([A-Za-z0-9_-]{20,100})$/;
 
@@ -19,6 +21,8 @@ const stop = (status: 401 | 403) => NextResponse.json({ ok: false, stop: true },
 export async function POST(request: NextRequest) {
   const m = TOKEN_RE.exec(request.headers.get("authorization") ?? "");
   if (!m) return stop(401);
+  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  if (!ipLimiter.check(ip)) return NextResponse.json({ ok: false }, { status: 429 });
   if (!limiter.check(hashTrackingToken(m[1]))) return NextResponse.json({ ok: false }, { status: 429 });
   if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) return NextResponse.json({ ok: false }, { status: 413 });
 

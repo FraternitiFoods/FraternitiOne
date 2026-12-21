@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { buildGapEmail } from "./gap-alert-text";
 import { getAttendanceSettings } from "./settings";
-import { gapAlertDue } from "./tracking";
+import { gapAlertDue, MAX_TRACKING_HOURS } from "./tracking";
 
 export type GapAlertResult = { status: "sent" | "skipped"; reason?: "tracking-off" | "no-recipients" | "none-due"; count: number };
 
@@ -19,7 +19,7 @@ export async function sendGapAlerts(now: Date = new Date()): Promise<GapAlertRes
   if (settings.summaryEmails.length === 0) return { status: "skipped", reason: "no-recipients", count: 0 };
 
   const open = await db.attDay.findMany({
-    where: { status: "OPEN", checkOutAt: null, checkInAt: { not: null }, trackingTokenHash: { not: null } },
+    where: { status: "OPEN", checkOutAt: null, checkInAt: { gte: new Date(now.getTime() - MAX_TRACKING_HOURS * 3_600_000) }, trackingTokenHash: { not: null } },
     select: { id: true, checkInAt: true, lastPingAt: true, lastDistanceM: true, gapAlertedAt: true, user: { select: { name: true, username: true } }, site: { select: { name: true } } },
   });
   const due = open.filter((d) => gapAlertDue(d, now, settings.signalGapFlagMinutes));

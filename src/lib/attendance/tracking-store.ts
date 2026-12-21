@@ -2,7 +2,7 @@ import "server-only";
 
 import { db } from "@/lib/db";
 import { haversineM } from "./rules";
-import { clampRecordedAt, hashTrackingToken, newTrackingToken, type PingPoint } from "./tracking";
+import { clampRecordedAt, hashTrackingToken, isUsableFix, newTrackingToken, trackingExpired, type PingPoint } from "./tracking";
 
 /** DB side of live tracking: token lifecycle and storing points. The rules themselves are in tracking.ts. */
 
@@ -18,12 +18,13 @@ export async function clearTrackingToken(dayId: string): Promise<void> {
 }
 
 /** The still-open, still-active day a token belongs to, or null (wrong token, checked out, day closed, supervisor disabled). */
-export async function findTrackedDay(token: string) {
+export async function findTrackedDay(token: string, now: Date = new Date()) {
   const day = await db.attDay.findUnique({
     where: { trackingTokenHash: hashTrackingToken(token) },
     select: { id: true, siteId: true, status: true, checkInAt: true, checkOutAt: true, lastPingAt: true, user: { select: { isActive: true } } },
   });
   if (!day || !day.checkInAt || day.checkOutAt || day.status !== "OPEN" || !day.user.isActive) return null;
+  if (trackingExpired(day.checkInAt, now)) return null; // forgotten Check Out: the app is told to stop
   return { id: day.id, siteId: day.siteId, checkInAt: day.checkInAt, lastPingAt: day.lastPingAt };
 }
 
@@ -55,10 +56,13 @@ export async function storePings(day: { id: string; siteId: string; checkInAt: D
   const newest = rows[rows.length - 1];
   const fake = rows.some((r) => r.simulated);
   const advance = !day.lastPingAt || newest.recordedAt.getTime() > day.lastPingAt.getTime();
+  // "Phone is alive" (lastPingAt) follows every point; the position only follows points accurate enough to trust (a 500 m network guess must not flag someone as away).
+  const position = [...rows].reverse().find((r) => isUsableFix(r.accuracyM));
   await db.attDay.update({
     where: { id: day.id },
     data: {
-      ...(advance ? { lastLat: newest.lat, lastLng: newest.lng, lastAccuracyM: newest.accuracyM, lastDistanceM: newest.distanceFromSiteM, lastPingAt: newest.recordedAt } : {}),
+      ...(advance ? { lastPingAt: newest.recordedAt } : {}),
+      ...(advance && position ? { lastLat: position.lat, lastLng: position.lng, lastAccuracyM: position.accuracyM, lastDistanceM: position.distanceFromSiteM } : {}),
       ...(fake ? { fakeGpsSeen: true } : {}),
     },
   });

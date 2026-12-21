@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, clampRecordedAt, gapAlertDue, hashTrackingToken, newTrackingToken, parsePingBody, trackingStatus } from "./tracking";
+import { ago, clampRecordedAt, gapAlertDue, hashTrackingToken, isUsableFix, newTrackingToken, parsePingBody, trackingExpired, trackingStatus } from "./tracking";
 
 const T0 = Date.parse("2026-12-19T05:00:00Z");
 const min = (n: number) => n * 60_000;
@@ -105,5 +105,36 @@ describe("ago", () => {
     expect(ago(new Date(T0 - 20_000), now)).toBe("just now");
     expect(ago(new Date(T0 - min(7)), now)).toBe("7 min ago");
     expect(ago(new Date(T0 - min(135)), now)).toBe("2 h 15 min ago");
+  });
+});
+
+describe("trackingStatus with accuracy", () => {
+  const base = { radiusM: 100, checkInAt: new Date(T0 - min(60)), gapMinutes: 20, lastPingAt: new Date(T0 - min(1)), now: new Date(T0) };
+  it("outside the radius but within the GPS error: benefit of the doubt", () => {
+    expect(trackingStatus({ ...base, distanceM: 140, accuracyM: 60 })).toBe("ON_SITE");
+  });
+  it("outside the radius even after the GPS error: away", () => {
+    expect(trackingStatus({ ...base, distanceM: 240, accuracyM: 60 })).toBe("AWAY");
+  });
+  it("unknown accuracy behaves as before", () => {
+    expect(trackingStatus({ ...base, distanceM: 140, accuracyM: null })).toBe("AWAY");
+    expect(trackingStatus({ ...base, distanceM: 140 })).toBe("AWAY");
+  });
+});
+
+describe("isUsableFix", () => {
+  it("trusts good or unknown accuracy, not a wide guess", () => {
+    expect(isUsableFix(150)).toBe(true);
+    expect(isUsableFix(151)).toBe(false);
+    expect(isUsableFix(null)).toBe(true);
+    expect(isUsableFix(undefined)).toBe(true);
+  });
+});
+
+describe("trackingExpired", () => {
+  const checkIn = new Date(T0);
+  it("is false up to 14 hours after Check In and true after", () => {
+    expect(trackingExpired(checkIn, new Date(T0 + 14 * 3_600_000))).toBe(false);
+    expect(trackingExpired(checkIn, new Date(T0 + 14 * 3_600_000 + 1))).toBe(true);
   });
 });

@@ -4,6 +4,7 @@ import { ensureDbAwake } from "@/lib/db";
 import { canUseAttendance } from "@/lib/attendance/access";
 import { findActiveDay } from "@/lib/attendance/day-state";
 import { getAttendanceSettings } from "@/lib/attendance/settings";
+import { trackingExpired } from "@/lib/attendance/tracking";
 import { issueTrackingToken } from "@/lib/attendance/tracking-store";
 
 /**
@@ -18,7 +19,9 @@ export async function POST() {
   await ensureDbAwake();
   const settings = await getAttendanceSettings();
   if (!settings.liveTrackingEnabled) return NextResponse.json({ ok: false, message: "Live tracking is off." }, { status: 409 });
-  const day = await findActiveDay(user.id, new Date());
+  const now = new Date();
+  const day = await findActiveDay(user.id, now);
   if (!day || !day.checkInAt || day.checkOutAt) return NextResponse.json({ ok: false, message: "Not checked in." }, { status: 409 });
+  if (trackingExpired(day.checkInAt, now)) return NextResponse.json({ ok: false, message: "Tracking ended (over 14 hours since Check In)." }, { status: 409 });
   return NextResponse.json({ ok: true, trackingToken: await issueTrackingToken(day.id) });
 }

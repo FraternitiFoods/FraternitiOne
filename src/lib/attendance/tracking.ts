@@ -51,9 +51,25 @@ export function clampRecordedAt(phoneMs: number, nowMs: number, checkInMs: numbe
   return at < checkInMs ? null : new Date(at);
 }
 
+/** A fix this inaccurate (metres, usually a network guess) is stored but never used as the supervisor's position. */
+export const MAX_STATUS_ACCURACY_M = 150;
+/** A supervisor who never checked out stops being tracked this long after Check In. */
+export const MAX_TRACKING_HOURS = 14;
+
+/** Unknown accuracy counts as usable (older phones / apps may not send it). */
+export function isUsableFix(accuracyM: number | null | undefined): boolean {
+  return accuracyM == null || accuracyM <= MAX_STATUS_ACCURACY_M;
+}
+
+export function trackingExpired(checkInAt: Date, now: Date, maxHours: number = MAX_TRACKING_HOURS): boolean {
+  return now.getTime() - checkInAt.getTime() > maxHours * 3_600_000;
+}
+
 export type TrackingInput = {
   /** Distance of the last point from the site centre, null if unknown. */
   distanceM: number | null;
+  /** Accuracy of that point in metres, null if unknown (treated as exact). */
+  accuracyM?: number | null;
   radiusM: number | null;
   lastPingAt: Date | null;
   /** When the day was checked in; used when no point has arrived yet. */
@@ -62,13 +78,17 @@ export type TrackingInput = {
   gapMinutes: number;
 };
 
-/** Where a checked-in supervisor stands right now. SIGNAL_LOST wins over distance: an old point says nothing about now. */
+/**
+ * Where a checked-in supervisor stands right now. SIGNAL_LOST wins over distance: an old point says nothing about now.
+ * AWAY needs the point to be outside the radius even after allowing for its GPS error; if it could still be inside,
+ * the supervisor gets the benefit of the doubt (a false "away" accuses someone, a missed one is caught by the next point).
+ */
 export function trackingStatus(i: TrackingInput): TrackingStatus {
   const since = i.lastPingAt ?? i.checkInAt;
   if (since && i.now.getTime() - since.getTime() > i.gapMinutes * 60_000) return "SIGNAL_LOST";
   if (!i.lastPingAt) return "NO_DATA";
   if (i.distanceM === null || i.radiusM === null) return "NO_DATA";
-  return i.distanceM > i.radiusM ? "AWAY" : "ON_SITE";
+  return i.distanceM - Math.max(0, i.accuracyM ?? 0) > i.radiusM ? "AWAY" : "ON_SITE";
 }
 
 /** "now", "5 min ago", "2 h ago": for the Admin screens. */

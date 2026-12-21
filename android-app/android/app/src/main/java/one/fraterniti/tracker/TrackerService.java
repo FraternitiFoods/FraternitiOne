@@ -167,7 +167,6 @@ public class TrackerService extends Service {
                 c.setDoOutput(true);
                 c.setRequestProperty("content-type", "application/json");
                 c.setRequestProperty("authorization", "Bearer " + token);
-                c.setRequestProperty("ngrok-skip-browser-warning", "1");
                 try (OutputStream out = c.getOutputStream()) {
                     out.write(body);
                 }
