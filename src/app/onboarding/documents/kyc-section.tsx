@@ -101,6 +101,11 @@ function FileUploader({
         setStatus("error");
         return;
       }
+      if (kind === "AADHAAR" && file.type !== "image/jpeg") {
+        setError("Aadhaar card must be a JPG/JPEG image.");
+        setStatus("error");
+        return;
+      }
       if (!ACCEPTED_TYPES.includes(file.type)) {
         setError("Only PDF, JPG or PNG files are accepted.");
         setStatus("error");
@@ -152,7 +157,7 @@ function FileUploader({
   return (
     <UploadRow
       icon={KIND_ICONS[kind]}
-      title={label}
+      title={kind === "AADHAAR" ? `${label} (JPG only)` : label}
       required={required}
       status={
         existing ? (
@@ -172,7 +177,7 @@ function FileUploader({
             <input
               ref={inputRef}
               type="file"
-              accept={ACCEPTED_TYPES.join(",")}
+              accept={kind === "AADHAAR" ? "image/jpeg" : ACCEPTED_TYPES.join(",")}
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];

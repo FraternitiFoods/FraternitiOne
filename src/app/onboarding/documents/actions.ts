@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { writeAuditEvent } from "@/lib/audit";
 import { getSupervisorUploadUrl, buildOnboardingFileKey, getObjectBuffer } from "@/lib/storage";
 import { getMalwareScanner } from "@/lib/malware-scan";
+import { isJpeg } from "@/lib/item-photo";
 import { after } from "next/server";
 import { encryptPan } from "@/lib/onboarding/pan-encryption";
 import { transitionReview } from "@/lib/onboarding/state";
@@ -18,6 +19,8 @@ import type { OnboardingFileKind, Prisma } from "@prisma/client";
 // P1-04: KYC files (and receipts) capped at 10MB.
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = ["application/pdf", "image/jpeg", "image/png"];
+// Aadhaar card is accepted as JPG/JPEG only (manager decision 2026-12-21).
+const AADHAAR_JPEG_ONLY_ERROR = "Aadhaar card must be a JPG/JPEG image.";
 
 async function requireOwnOnboarding(): Promise<{ user: CurrentUser; onboardingId: string }> {
   const user = await requireUser();
@@ -47,6 +50,9 @@ export async function getPresignedOnboardingUpload(input: {
   if (!ALLOWED_MIME_TYPES.includes(input.contentType)) {
     return { error: "Only PDF, JPG or PNG files are accepted." };
   }
+  if (input.kind === "AADHAAR" && input.contentType !== "image/jpeg") {
+    return { error: AADHAAR_JPEG_ONLY_ERROR };
+  }
 
   const key = buildOnboardingFileKey({ onboardingId, kind: input.kind, fileName: input.fileName });
   const uploadUrl = await getSupervisorUploadUrl({ key, contentType: input.contentType });
@@ -65,6 +71,10 @@ async function recordOnboardingFile(
   });
 
   const buffer = await getObjectBuffer(input.key);
+  // The declared content type comes from the browser (file extension), so check the real bytes too.
+  if (input.kind === "AADHAAR" && !isJpeg(buffer)) {
+    throw new Error(AADHAAR_JPEG_ONLY_ERROR);
+  }
   const sha256 = createHash("sha256").update(buffer).digest("hex");
 
   // `supersedesId` lives on the NEW row pointing back at the old one — the
@@ -149,9 +159,19 @@ export async function finalizeKycFileUpload(input: {
     return { error: "KYC is already submitted or accepted — files can't be changed right now." };
   }
 
-  const file = await db.$transaction(async (tx) => {
-    return recordOnboardingFile(tx, user, onboardingId, input);
-  });
+  if (input.kind === "AADHAAR" && input.contentType !== "image/jpeg") {
+    return { error: AADHAAR_JPEG_ONLY_ERROR };
+  }
+
+  let file;
+  try {
+    file = await db.$transaction(async (tx) => {
+      return recordOnboardingFile(tx, user, onboardingId, input);
+    });
+  } catch (err) {
+    if (err instanceof Error && err.message === AADHAAR_JPEG_ONLY_ERROR) return { error: err.message };
+    throw err;
+  }
 
   revalidatePath("/onboarding/documents");
   return { success: true, scanStatus: file.scanStatus };
