@@ -5,7 +5,7 @@ import { requireOnboardingUser } from "@/lib/onboarding-access";
 import { db } from "@/lib/db";
 import { canViewOnboarding, canReviewKyc, canManageOnboardingAdmin } from "@/lib/permissions";
 import { decryptPan } from "@/lib/onboarding/pan-encryption";
-import { FILE_KIND_LABELS, requiredKycFileKinds } from "@/lib/onboarding/kyc-requirements";
+import { FILE_KIND_LABELS, eitherOrKycFileKinds, requiredKycFileKinds } from "@/lib/onboarding/kyc-requirements";
 import { formatOnboardingCode } from "@/lib/onboarding/ids";
 import { REVIEW_STATUS_LABELS } from "@/lib/onboarding/format";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -120,7 +120,11 @@ export default async function OnboardingKycPage({ params }: PageProps<"/store-on
           })()}
 
           {(() => {
-            const requiredKinds = requiredKycFileKinds(onboarding.entityType);
+            // PAN/Aadhaar are either-or for individuals but still listed so the reviewer sees which one was provided.
+            const requiredKinds = [
+              ...requiredKycFileKinds(onboarding.entityType),
+              ...eitherOrKycFileKinds(onboarding.entityType),
+            ];
             const requiredKindSet = new Set(requiredKinds);
             // plan.md 20C: optional kinds the franchisee actually uploaded still
             // need to be visible to the reviewer — review stays whole-KYC (one

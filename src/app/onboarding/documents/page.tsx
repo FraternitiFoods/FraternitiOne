@@ -1,6 +1,11 @@
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { requiredKycFileKinds, FILE_KIND_LABELS, OPTIONAL_FILE_KINDS } from "@/lib/onboarding/kyc-requirements";
+import {
+  requiredKycFileKinds,
+  eitherOrKycFileKinds,
+  FILE_KIND_LABELS,
+  OPTIONAL_FILE_KINDS,
+} from "@/lib/onboarding/kyc-requirements";
 import { REVIEW_STATUS_LABELS } from "@/lib/onboarding/format";
 import { ObCard, ObCardTitle } from "@/components/onboarding-ui/card";
 import { Rangoli } from "@/components/onboarding-ui/decor";
@@ -31,6 +36,11 @@ export default async function OnboardingDocumentsPage() {
   });
 
   const requiredKinds = requiredKycFileKinds(onboarding.entityType);
+  const eitherOrKinds = eitherOrKycFileKinds(onboarding.entityType);
+  const requiredText = [
+    ...requiredKinds.map((k) => FILE_KIND_LABELS[k]),
+    ...(eitherOrKinds.length > 0 ? [eitherOrKinds.map((k) => FILE_KIND_LABELS[k]).join(" or ") + " (either one)"] : []),
+  ].join(", ");
   const kycFiles = onboarding.files.filter((f) => f.kind !== "PAYMENT_RECEIPT");
   const editable = onboarding.kycStatus === "MISSING" || onboarding.kycStatus === "CHANGES_REQUESTED";
   const totalVerifiedAmount = onboarding.payments.reduce((sum, p) => sum + (p.verifiedAmount ?? 0), 0);
@@ -50,7 +60,7 @@ export default async function OnboardingDocumentsPage() {
             KYC &amp; Documents
           </h1>
           <p className="mt-3 text-lg leading-normal text-[var(--ob-text-2)]">
-            Required documents: {requiredKinds.map((k) => FILE_KIND_LABELS[k]).join(", ")}.
+            Required documents: {requiredText}.
           </p>
         </div>
 
@@ -68,6 +78,7 @@ export default async function OnboardingDocumentsPage() {
             <KycSection
               entityType={onboarding.entityType}
               requiredKinds={requiredKinds}
+              eitherOrKinds={eitherOrKinds}
               optionalKinds={OPTIONAL_FILE_KINDS}
               files={kycFiles.map((f) => ({
                 kind: f.kind,

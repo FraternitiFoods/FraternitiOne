@@ -7,8 +7,18 @@
 import type { OnboardingEntityType, OnboardingFileKind } from "@prisma/client";
 
 export const KYC_REQUIREMENTS: Record<OnboardingEntityType, OnboardingFileKind[]> = {
-  INDIVIDUAL: ["PAN", "AADHAAR"],
+  // Individuals: PAN *or* Aadhaar, see EITHER_OR_KYC_REQUIREMENTS below.
+  INDIVIDUAL: [],
   COMPANY: ["PAN", "AADHAAR", "COMPANY_DOC", "SIGNATORY_PROOF"],
+};
+
+/**
+ * Kinds of which the franchisee must provide at least ONE (not all). Manager
+ * decision 2026-12-21: an individual submits either PAN or Aadhaar.
+ */
+export const EITHER_OR_KYC_REQUIREMENTS: Record<OnboardingEntityType, OnboardingFileKind[]> = {
+  INDIVIDUAL: ["PAN", "AADHAAR"],
+  COMPANY: [],
 };
 
 export const FILE_KIND_LABELS: Record<OnboardingFileKind, string> = {
@@ -66,4 +76,8 @@ export const AUDITED_ON_OPEN_KINDS: OnboardingFileKind[] = [
 
 export function requiredKycFileKinds(entityType: OnboardingEntityType): OnboardingFileKind[] {
   return KYC_REQUIREMENTS[entityType];
+}
+
+export function eitherOrKycFileKinds(entityType: OnboardingEntityType): OnboardingFileKind[] {
+  return EITHER_OR_KYC_REQUIREMENTS[entityType];
 }

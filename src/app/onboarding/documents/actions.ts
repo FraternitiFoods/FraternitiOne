@@ -233,26 +233,40 @@ export async function submitKycForReview(): Promise<SubmitResult> {
   if (missingKinds.length > 0) {
     return { error: `Missing required documents: ${missingKinds.join(", ")}.` };
   }
+
+  const kyc = onboarding.kyc;
+  // Individuals: PAN *or* Aadhaar. A proof counts only when its document AND
+  // its details are both filled in; only the proofs that count are scan-checked,
+  // so a stale failed upload of the other document doesn't block submission.
+  const scanCheckedKinds = [...requiredKinds];
+  if (onboarding.entityType === "INDIVIDUAL") {
+    const panOk = uploadedKinds.has("PAN") && !!kyc.panNumberEncrypted && !!kyc.panName;
+    const aadhaarOk = uploadedKinds.has("AADHAAR") && !!kyc.aadhaarHolderName && !!kyc.aadhaarLast4;
+    if (!panOk && !aadhaarOk) {
+      return {
+        error:
+          "Provide either PAN (card upload + number and name) or Aadhaar (card upload + name and last 4 digits).",
+      };
+    }
+    if (panOk) scanCheckedKinds.push("PAN");
+    if (aadhaarOk) scanCheckedKinds.push("AADHAAR");
+  } else if (!kyc.panNumberEncrypted || !kyc.panName) {
+    return { error: "PAN number and name are required." };
+  }
+
   const infected = onboarding.files.find(
-    (f) => requiredKinds.includes(f.kind) && f.scanStatus === "INFECTED"
+    (f) => scanCheckedKinds.includes(f.kind) && f.scanStatus === "INFECTED"
   );
   if (infected) {
     return { error: `${infected.kind} failed the malware scan — please re-upload a clean file.` };
   }
   const notClean = onboarding.files.find(
-    (f) => requiredKinds.includes(f.kind) && f.scanStatus !== "CLEAN"
+    (f) => scanCheckedKinds.includes(f.kind) && f.scanStatus !== "CLEAN"
   );
   if (notClean) {
     return { error: "One or more files are still being scanned — try again shortly." };
   }
 
-  const kyc = onboarding.kyc;
-  if (!kyc.panNumberEncrypted || !kyc.panName) {
-    return { error: "PAN number and name are required." };
-  }
-  if (onboarding.entityType === "INDIVIDUAL" && (!kyc.aadhaarHolderName || !kyc.aadhaarLast4)) {
-    return { error: "Aadhaar holder name and last 4 digits are required." };
-  }
   if (
     onboarding.entityType === "COMPANY" &&
     (!kyc.companyName || !kyc.companyPan || !kyc.authorisedSignatoryName)

@@ -205,6 +205,7 @@ function FileUploader({
 export function KycSection({
   entityType,
   requiredKinds,
+  eitherOrKinds,
   optionalKinds,
   files,
   kyc,
@@ -212,6 +213,7 @@ export function KycSection({
 }: {
   entityType: OnboardingEntityType;
   requiredKinds: OnboardingFileKind[];
+  eitherOrKinds: OnboardingFileKind[];
   optionalKinds: OnboardingFileKind[];
   files: FileInfo[];
   kyc: KycInfo | null;
@@ -242,6 +244,17 @@ export function KycSection({
           <FileUploader key={kind} kind={kind} existing={fileByKind.get(kind)} editable={editable} required />
         ))}
       </div>
+
+      {eitherOrKinds.length > 0 && (
+        <div className="space-y-3">
+          <p className="text-[15px] font-semibold leading-normal sm:text-sm text-[var(--ob-green)]">
+            Upload either one: {eitherOrKinds.map((k) => FILE_KIND_LABELS[k]).join(" or ")} (required)
+          </p>
+          {eitherOrKinds.map((kind) => (
+            <FileUploader key={kind} kind={kind} existing={fileByKind.get(kind)} editable={editable} />
+          ))}
+        </div>
+      )}
 
       {optionalKinds.length > 0 && (
         <div className="mt-8 border-t border-[var(--ob-green)]/12 pt-7">

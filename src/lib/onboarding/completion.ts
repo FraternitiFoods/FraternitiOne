@@ -11,7 +11,7 @@
  * without either page re-deriving the rules.
  */
 import type { OnboardingEntityType, OnboardingFileKind, ReviewStatus } from "@prisma/client";
-import { requiredKycFileKinds } from "./kyc-requirements";
+import { eitherOrKycFileKinds, requiredKycFileKinds } from "./kyc-requirements";
 
 export type CompletionKycFields = {
   panNumberEncrypted: string | null;
@@ -43,22 +43,21 @@ export function computeOnboardingCompletion(input: CompletionInput): CompletionR
   const kyc = input.kyc;
   const items: CompletionItem[] = [];
 
-  // Same two fields required for every entity type (submitKycForReview).
-  items.push({ key: "pan_number", label: "PAN number", done: Boolean(kyc?.panNumberEncrypted) });
-  items.push({ key: "pan_name", label: "PAN holder name", done: Boolean(kyc?.panName) });
+  const uploaded = new Set(input.uploadedFileKinds);
 
   if (input.entityType === "INDIVIDUAL") {
+    // PAN *or* Aadhaar (submitKycForReview): one identity proof is enough.
+    const panDone = Boolean(kyc?.panNumberEncrypted && kyc?.panName);
+    const aadhaarDone = Boolean(kyc?.aadhaarHolderName && kyc?.aadhaarLast4);
+    items.push({ key: "identity_details", label: "PAN or Aadhaar details", done: panDone || aadhaarDone });
     items.push({
-      key: "aadhaar_holder_name",
-      label: "Aadhaar holder name",
-      done: Boolean(kyc?.aadhaarHolderName),
-    });
-    items.push({
-      key: "aadhaar_last4",
-      label: "Aadhaar last 4 digits",
-      done: Boolean(kyc?.aadhaarLast4),
+      key: "identity_document",
+      label: "PAN or Aadhaar document",
+      done: eitherOrKycFileKinds(input.entityType).some((kind) => uploaded.has(kind)),
     });
   } else {
+    items.push({ key: "pan_number", label: "PAN number", done: Boolean(kyc?.panNumberEncrypted) });
+    items.push({ key: "pan_name", label: "PAN holder name", done: Boolean(kyc?.panName) });
     items.push({ key: "company_name", label: "Company name", done: Boolean(kyc?.companyName) });
     items.push({ key: "company_pan", label: "Company PAN", done: Boolean(kyc?.companyPan) });
     items.push({
@@ -68,7 +67,6 @@ export function computeOnboardingCompletion(input: CompletionInput): CompletionR
     });
   }
 
-  const uploaded = new Set(input.uploadedFileKinds);
   for (const kind of requiredKycFileKinds(input.entityType)) {
     items.push({ key: `doc_${kind}`, label: kind, done: uploaded.has(kind) });
   }

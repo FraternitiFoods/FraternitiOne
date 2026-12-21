@@ -12,9 +12,9 @@ function baseInput(overrides: Partial<CompletionInput> = {}): CompletionInput {
 }
 
 describe("computeOnboardingCompletion", () => {
-  it("INDIVIDUAL with nothing submitted: 0 of 7, every item not done", () => {
+  it("INDIVIDUAL with nothing submitted: 0 of 3, every item not done", () => {
     const result = computeOnboardingCompletion(baseInput());
-    expect(result.total).toBe(7);
+    expect(result.total).toBe(3);
     expect(result.completed).toBe(0);
     expect(result.items.every((i) => !i.done)).toBe(true);
   });
@@ -25,8 +25,8 @@ describe("computeOnboardingCompletion", () => {
     expect(keys).not.toContain("company_name");
     expect(keys).not.toContain("company_pan");
     expect(keys).not.toContain("authorised_signatory");
-    expect(keys).toContain("aadhaar_holder_name");
-    expect(keys).toContain("aadhaar_last4");
+    expect(keys).toContain("identity_details");
+    expect(keys).toContain("identity_document");
   });
 
   it("COMPANY with nothing submitted: 0 of 10, no INDIVIDUAL-only fields", () => {
@@ -41,7 +41,7 @@ describe("computeOnboardingCompletion", () => {
     expect(keys).toContain("authorised_signatory");
   });
 
-  it("counts partial KYC fields correctly for INDIVIDUAL", () => {
+  it("INDIVIDUAL: PAN details alone satisfy the identity details item", () => {
     const result = computeOnboardingCompletion(
       baseInput({
         kyc: {
@@ -55,20 +55,18 @@ describe("computeOnboardingCompletion", () => {
         },
       })
     );
-    expect(result.completed).toBe(2);
-    expect(result.items.find((i) => i.key === "pan_number")?.done).toBe(true);
-    expect(result.items.find((i) => i.key === "aadhaar_last4")?.done).toBe(false);
+    expect(result.completed).toBe(1);
+    expect(result.items.find((i) => i.key === "identity_details")?.done).toBe(true);
+    expect(result.items.find((i) => i.key === "identity_document")?.done).toBe(false);
   });
 
-  it("counts only required document kinds, ignoring unrelated uploaded kinds", () => {
-    const result = computeOnboardingCompletion(
-      baseInput({ uploadedFileKinds: ["PAN", "PHOTOGRAPH"] })
-    );
-    // PAN is required for INDIVIDUAL and was uploaded; PHOTOGRAPH is optional
-    // (20C) and not part of requiredKycFileKinds, so it contributes nothing.
-    expect(result.items.find((i) => i.key === "doc_PAN")?.done).toBe(true);
-    expect(result.items.some((i) => i.key === "doc_PHOTOGRAPH")).toBe(false);
-    expect(result.completed).toBe(1);
+  it("INDIVIDUAL: either PAN or Aadhaar document satisfies the document item; unrelated kinds don't", () => {
+    const pan = computeOnboardingCompletion(baseInput({ uploadedFileKinds: ["PAN"] }));
+    const aadhaar = computeOnboardingCompletion(baseInput({ uploadedFileKinds: ["AADHAAR"] }));
+    const photo = computeOnboardingCompletion(baseInput({ uploadedFileKinds: ["PHOTOGRAPH"] }));
+    expect(pan.items.find((i) => i.key === "identity_document")?.done).toBe(true);
+    expect(aadhaar.items.find((i) => i.key === "identity_document")?.done).toBe(true);
+    expect(photo.items.find((i) => i.key === "identity_document")?.done).toBe(false);
   });
 
   it("payment proof counts as done once paymentStatus leaves MISSING", () => {
@@ -78,24 +76,24 @@ describe("computeOnboardingCompletion", () => {
     expect(submitted.items.find((i) => i.key === "payment_proof")?.done).toBe(true);
   });
 
-  it("INDIVIDUAL fully complete: 7 of 7", () => {
+  it("INDIVIDUAL fully complete with Aadhaar only: 3 of 3", () => {
     const result = computeOnboardingCompletion(
       baseInput({
         kyc: {
-          panNumberEncrypted: "enc",
-          panName: "Jane Doe",
+          panNumberEncrypted: null,
+          panName: null,
           aadhaarHolderName: "Jane Doe",
           aadhaarLast4: "1234",
           companyName: null,
           companyPan: null,
           authorisedSignatoryName: null,
         },
-        uploadedFileKinds: ["PAN", "AADHAAR"],
+        uploadedFileKinds: ["AADHAAR"],
         paymentStatus: "ACCEPTED",
       })
     );
-    expect(result.completed).toBe(7);
-    expect(result.total).toBe(7);
+    expect(result.completed).toBe(3);
+    expect(result.total).toBe(3);
   });
 
   it("COMPANY fully complete: 10 of 10", () => {
