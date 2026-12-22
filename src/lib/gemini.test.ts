@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { GeminiError, streamGeminiReply } from "./gemini";
+import { GeminiError, extractJsonFromFile, streamGeminiReply } from "./gemini";
 
 const args = { system: "sys", messages: [{ role: "user" as const, text: "hi" }] };
 const sse = (text: string) =>
@@ -80,5 +80,44 @@ describe("streamGeminiReply", () => {
     vi.stubGlobal("fetch", f);
     await expect(streamGeminiReply({ ...args, signal: ac.signal })).rejects.toMatchObject({ status: 0 });
     expect(f).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("extractJsonFromFile", () => {
+  beforeEach(() => {
+    vi.stubEnv("GEMINI_API_KEY", "test-key");
+    vi.stubEnv("GEMINI_MODEL", "");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  const call = { buffer: Buffer.from("img"), mimeType: "image/jpeg", instruction: "read it" };
+
+  it("503 GeminiError when the key is not configured, without calling Gemini", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "");
+    const f = vi.fn();
+    vi.stubGlobal("fetch", f);
+    await expect(extractJsonFromFile(call)).rejects.toMatchObject({ status: 503 });
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it("sends the file inline as base64 with a JSON response type and returns the text", async () => {
+    const f = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"a":1}' }] } }] }), { status: 200 })
+    );
+    vi.stubGlobal("fetch", f);
+    expect(await extractJsonFromFile(call)).toBe('{"a":1}');
+    const [url, init] = f.mock.calls[0];
+    expect(String(url)).not.toContain("test-key");
+    const body = JSON.parse(init.body);
+    expect(body.contents[0].parts[1].inlineData).toEqual({ mimeType: "image/jpeg", data: Buffer.from("img").toString("base64") });
+    expect(body.generationConfig.responseMimeType).toBe("application/json");
+  });
+
+  it("throws a GeminiError with the upstream status on failure", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("quota", { status: 429 })));
+    await expect(extractJsonFromFile(call)).rejects.toMatchObject({ status: 429 });
   });
 });

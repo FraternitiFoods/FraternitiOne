@@ -40,7 +40,7 @@ type KycInfo = {
   companyName: string | null;
   companyPan: string | null;
   authorisedSignatoryName: string | null;
-  hasPan: boolean;
+  panNumber: string;
 };
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -211,6 +211,7 @@ export function KycSection({
   entityType,
   requiredKinds,
   eitherOrKinds,
+  autofillFailed,
   optionalKinds,
   files,
   kyc,
@@ -219,6 +220,7 @@ export function KycSection({
   entityType: OnboardingEntityType;
   requiredKinds: OnboardingFileKind[];
   eitherOrKinds: OnboardingFileKind[];
+  autofillFailed: boolean;
   optionalKinds: OnboardingFileKind[];
   files: FileInfo[];
   kyc: KycInfo | null;
@@ -275,11 +277,32 @@ export function KycSection({
         </div>
       )}
 
-      <form action={detailsAction} className="space-y-4 border-t border-[var(--ob-green)]/12 pt-7">
+      <form
+        // Inputs are uncontrolled: re-key when auto-filled values arrive so they show up without a reload.
+        key={[kyc?.panNumber, kyc?.panName, kyc?.aadhaarHolderName, kyc?.aadhaarLast4].join("|")}
+        action={detailsAction}
+        className="space-y-4 border-t border-[var(--ob-green)]/12 pt-7"
+      >
+        {autofillFailed ? (
+          <p className="text-sm font-medium text-[#7a4200]">
+            We couldn&apos;t read all details from your document. Please fill them in manually.
+          </p>
+        ) : (
+          <p className="text-sm text-[var(--ob-muted)]">
+            Auto-filled from your uploaded documents — please check and correct if needed.
+          </p>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
-            <Label className={OB_LABEL_CLASS} htmlFor="panNumber">PAN number {kyc?.hasPan && "(on file — leave blank to keep)"}</Label>
-            <Input className={OB_INPUT_CLASS} id="panNumber" name="panNumber" placeholder="ABCDE1234F" disabled={!editable} />
+            <Label className={OB_LABEL_CLASS} htmlFor="panNumber">PAN number</Label>
+            <Input
+              className={OB_INPUT_CLASS}
+              id="panNumber"
+              name="panNumber"
+              placeholder="ABCDE1234F"
+              defaultValue={kyc?.panNumber ?? ""}
+              disabled={!editable}
+            />
           </div>
           <div className="space-y-2">
             <Label className={OB_LABEL_CLASS} htmlFor="panName">Name on PAN</Label>

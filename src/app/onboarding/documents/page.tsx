@@ -6,6 +6,7 @@ import {
   FILE_KIND_LABELS,
   OPTIONAL_FILE_KINDS,
 } from "@/lib/onboarding/kyc-requirements";
+import { decryptPan } from "@/lib/onboarding/pan-encryption";
 import { REVIEW_STATUS_LABELS } from "@/lib/onboarding/format";
 import { ObCard, ObCardTitle } from "@/components/onboarding-ui/card";
 import { Rangoli } from "@/components/onboarding-ui/decor";
@@ -22,6 +23,9 @@ import { ScanPoller } from "./scan-poller";
 // on scanStatus=PENDING. Server Action timeouts are configured at the page
 // level (Next.js maxDuration docs), not in actions.ts itself.
 export const maxDuration = 20;
+
+// Request time for a server component (the purity lint rule rejects calling Date.now() inline in render).
+const currentTimeMs = () => Date.now();
 
 export default async function OnboardingDocumentsPage() {
   const user = await requireUser();
@@ -47,7 +51,30 @@ export default async function OnboardingDocumentsPage() {
   const hasPendingPayment = onboarding.payments.some((p) => p.status === "SUBMITTED");
   const paymentEditable = !hasPendingPayment && totalVerifiedAmount < onboarding.expectedAmount;
 
-  const hasScanPending = onboarding.files.some((f) => f.scanStatus === "PENDING");
+  // PAN/Aadhaar details are read from the uploaded file shortly after upload. "Missing" = a file exists but its
+  // details are still empty. Within a minute of the upload we assume the read is still running and poll;
+  // after that we assume it failed and tell the franchisee to fill the fields by hand (no endless polling).
+  const AUTOFILL_WAIT_MS = 60_000;
+  const detailsMissing = (kind: "PAN" | "AADHAAR") => {
+    if (kind === "AADHAAR" && onboarding.entityType !== "INDIVIDUAL") return null;
+    const file = onboarding.files.find((f) => f.kind === kind);
+    const filled = kind === "PAN" ? onboarding.kyc?.panNumberEncrypted : onboarding.kyc?.aadhaarLast4;
+    return file && !filled ? file : null;
+  };
+  const missingFiles = editable ? [detailsMissing("PAN"), detailsMissing("AADHAAR")].filter((f) => f !== null) : [];
+  const now = currentTimeMs();
+  const hasKycDetailsPending = missingFiles.some((f) => now - f.createdAt.getTime() < AUTOFILL_WAIT_MS);
+  const autofillFailed = missingFiles.some((f) => now - f.createdAt.getTime() >= AUTOFILL_WAIT_MS);
+  const hasScanPending = onboarding.files.some((f) => f.scanStatus === "PENDING") || hasKycDetailsPending;
+
+  let panNumber = "";
+  if (onboarding.kyc?.panNumberEncrypted) {
+    try {
+      panNumber = decryptPan(onboarding.kyc.panNumberEncrypted);
+    } catch {
+      panNumber = "";
+    }
+  }
 
   return (
     <div className="relative">
@@ -79,6 +106,7 @@ export default async function OnboardingDocumentsPage() {
               entityType={onboarding.entityType}
               requiredKinds={requiredKinds}
               eitherOrKinds={eitherOrKinds}
+              autofillFailed={autofillFailed}
               optionalKinds={OPTIONAL_FILE_KINDS}
               files={kycFiles.map((f) => ({
                 kind: f.kind,
@@ -95,7 +123,7 @@ export default async function OnboardingDocumentsPage() {
                       companyName: onboarding.kyc.companyName,
                       companyPan: onboarding.kyc.companyPan,
                       authorisedSignatoryName: onboarding.kyc.authorisedSignatoryName,
-                      hasPan: !!onboarding.kyc.panNumberEncrypted,
+                      panNumber,
                     }
                   : null
               }

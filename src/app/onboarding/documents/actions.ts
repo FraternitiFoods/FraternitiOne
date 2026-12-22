@@ -7,6 +7,8 @@ import { writeAuditEvent } from "@/lib/audit";
 import { getSupervisorUploadUrl, buildOnboardingFileKey, getObjectBuffer } from "@/lib/storage";
 import { getMalwareScanner } from "@/lib/malware-scan";
 import { isJpeg } from "@/lib/item-photo";
+import { extractJsonFromFile, isGeminiConfigured } from "@/lib/gemini";
+import { ID_EXTRACT_PROMPTS, parseIdExtraction } from "@/lib/onboarding/id-extract";
 import { after } from "next/server";
 import { encryptPan } from "@/lib/onboarding/pan-encryption";
 import { transitionReview } from "@/lib/onboarding/state";
@@ -57,6 +59,46 @@ export async function getPresignedOnboardingUpload(input: {
   const key = buildOnboardingFileKey({ onboardingId, kind: input.kind, fileName: input.fileName });
   const uploadUrl = await getSupervisorUploadUrl({ key, contentType: input.contentType });
   return { uploadUrl, key };
+}
+
+/**
+ * Pre-fills the KYC text fields from a freshly uploaded PAN / Aadhaar file.
+ * Best effort: any failure (no key, quota, unreadable photo) is only logged and
+ * the franchisee types the details as before. Only valid values are saved and
+ * they overwrite older ones; fields Gemini couldn't read are left untouched.
+ */
+async function autofillKycFromFile(
+  onboardingId: string,
+  kind: OnboardingFileKind,
+  buffer: Buffer,
+  mimeType: string
+) {
+  if ((kind !== "PAN" && kind !== "AADHAAR") || !isGeminiConfigured()) return;
+  try {
+    const onboarding = await db.storeOnboarding.findUniqueOrThrow({
+      where: { id: onboardingId },
+      select: { entityType: true, kycStatus: true },
+    });
+    // Companies have no Aadhaar fields; a submitted/accepted KYC must not change.
+    if (kind === "AADHAAR" && onboarding.entityType !== "INDIVIDUAL") return;
+    if (onboarding.kycStatus !== "MISSING" && onboarding.kycStatus !== "CHANGES_REQUESTED") return;
+
+    const raw = await extractJsonFromFile({ buffer, mimeType, instruction: ID_EXTRACT_PROMPTS[kind] });
+    const found = parseIdExtraction(kind, raw);
+    if (Object.keys(found).length === 0) return;
+
+    await db.kycSubmission.update({
+      where: { onboardingId },
+      data: {
+        panNumberEncrypted: found.panNumber ? encryptPan(found.panNumber) : undefined,
+        panName: found.panName,
+        aadhaarHolderName: found.aadhaarHolderName,
+        aadhaarLast4: found.aadhaarLast4,
+      },
+    });
+  } catch (err) {
+    console.error(`KYC auto-fill failed for onboarding ${onboardingId} (${kind}):`, err);
+  }
 }
 
 async function recordOnboardingFile(
@@ -120,6 +162,9 @@ async function recordOnboardingFile(
         where: { id: file.id },
         data: { scanStatus: scan.status, scanError: scan.error },
       });
+      if (scan.status === "CLEAN") {
+        await autofillKycFromFile(onboardingId, input.kind, buffer, input.contentType);
+      }
     } catch (err) {
       // after() runs post-response with nothing watching it — without this,
       // a scan or DB failure here leaves the file stuck at PENDING forever,

@@ -38,6 +38,57 @@ export function isGeminiConfigured(): boolean {
   return Boolean(process.env.GEMINI_API_KEY);
 }
 
+/**
+ * One-shot (non-streaming) read of an uploaded file: sends the file plus an
+ * instruction and returns the model's JSON text. Used to pre-fill KYC fields
+ * from a PAN / Aadhaar upload. No retry: this runs after the response, a miss
+ * just means the franchisee types the details.
+ */
+export async function extractJsonFromFile(args: {
+  buffer: Buffer;
+  mimeType: string;
+  instruction: string;
+}): Promise<string> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) throw new GeminiError(503, "GEMINI_API_KEY is not set");
+
+  const model = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/models/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { text: args.instruction },
+              { inlineData: { mimeType: args.mimeType, data: args.buffer.toString("base64") } },
+            ],
+          },
+        ],
+        generationConfig: {
+          maxOutputTokens: 256,
+          responseMimeType: "application/json",
+          ...(model.startsWith("gemini-3") ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}),
+        },
+      }),
+      signal: AbortSignal.timeout(TOTAL_TIMEOUT_MS),
+    });
+  } catch (err) {
+    throw new GeminiError(0, `Gemini request failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (!res.ok) {
+    const detail = (await res.text().catch(() => "")).slice(0, 300);
+    throw new GeminiError(res.status, `Gemini returned ${res.status}: ${detail}`);
+  }
+  const json = (await res.json().catch(() => null)) as {
+    candidates?: { content?: { parts?: { text?: string }[] } }[];
+  } | null;
+  return json?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+}
+
 export async function streamGeminiReply(args: {
   system: string;
   messages: ChatMessage[];
