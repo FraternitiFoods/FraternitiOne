@@ -9,7 +9,8 @@ import type { DayRow, MonthGrid } from "./admin-data";
 export const TODAY_HEADERS = ["Supervisor", "Site", "Status", "Check-in", "Check-out", "Hours", "Late", "Flags", "Review"] as const;
 
 export type NotYet = { id: string; name: string; sites: string[] };
-export type SheetPayload = { today: string[][]; months: string[][]; asOf: string };
+/** `archive` rows are the permanent record: the receiver only appends them, and updates one only inside a short correction window. */
+export type SheetPayload = { today: string[][]; months: string[][]; archive: string[][]; asOf: string };
 
 const STATUS_LABEL: Record<DayRow["status"], string> = {
   OPEN: "IN PROGRESS",
@@ -22,18 +23,26 @@ const REVIEW_LABEL: Record<DayRow["reviewStatus"], string> = { PENDING: "To revi
 
 const timeOf = (row: DayRow, type: "CHECK_IN" | "CHECK_OUT"): string => row.events.find((e) => e.type === type)?.time ?? "";
 
+/** The 9 shared columns of a checked-in day: Supervisor .. Review (Today tab as is, Archive tab after the date). */
+const dayCells = (r: DayRow): string[] => [
+  r.userName,
+  r.siteName,
+  STATUS_LABEL[r.status],
+  timeOf(r, "CHECK_IN"),
+  timeOf(r, "CHECK_OUT"),
+  r.hoursWorked === null ? "" : String(Math.round(r.hoursWorked * 100) / 100),
+  r.late ? "Yes" : "",
+  r.flags.join(", "),
+  REVIEW_LABEL[r.reviewStatus],
+];
+
+/** Archive tab rows: Date first, then the same cells as Today. Only supervisors who have a day record (no "not checked in"). */
+export function archiveRows(rows: readonly DayRow[]): string[][] {
+  return rows.map((r) => [r.dateKey, ...dayCells(r)]);
+}
+
 export function todayRows(rows: readonly DayRow[], notYet: readonly NotYet[]): string[][] {
-  const checkedIn = rows.map((r) => [
-    r.userName,
-    r.siteName,
-    STATUS_LABEL[r.status],
-    timeOf(r, "CHECK_IN"),
-    timeOf(r, "CHECK_OUT"),
-    r.hoursWorked === null ? "" : String(Math.round(r.hoursWorked * 100) / 100),
-    r.late ? "Yes" : "",
-    r.flags.join(", "),
-    REVIEW_LABEL[r.reviewStatus],
-  ]);
+  const checkedIn = rows.map(dayCells);
   const missing = notYet.map((s) => [s.name, s.sites.join(", "), "NOT CHECKED IN", "", "", "", "", "", ""]);
   return [...checkedIn, ...missing];
 }
@@ -54,8 +63,15 @@ export function monthRows(grids: readonly MonthGrid[]): string[][] {
   );
 }
 
-export function buildSheetPayload(params: { rows: readonly DayRow[]; notYet: readonly NotYet[]; grids: readonly MonthGrid[]; asOf: string }): SheetPayload {
-  return { today: todayRows(params.rows, params.notYet), months: monthRows(params.grids), asOf: params.asOf };
+/** `rows` = today's day records (Today tab); `recentRows` = day records of today and the 2 days before (Archive tab). */
+export function buildSheetPayload(params: { rows: readonly DayRow[]; recentRows: readonly DayRow[]; notYet: readonly NotYet[]; grids: readonly MonthGrid[]; asOf: string }): SheetPayload {
+  return { today: todayRows(params.rows, params.notYet), months: monthRows(params.grids), archive: archiveRows(params.recentRows), asOf: params.asOf };
+}
+
+/** `todayKey` and the `count - 1` IST dates before it, newest first. */
+export function recentDateKeys(todayKey: string, count = 3): string[] {
+  const t = Date.parse(`${todayKey}T00:00:00Z`);
+  return Array.from({ length: count }, (_, i) => new Date(t - i * 86_400_000).toISOString().slice(0, 10));
 }
 
 /** Current month first, then the 3 before it. `todayKey` is an IST "YYYY-MM-DD". */

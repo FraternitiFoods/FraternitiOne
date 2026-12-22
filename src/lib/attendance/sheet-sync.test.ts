@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DayRow, MonthGrid } from "./admin-data";
-import { buildSheetPayload, monthKeysFor, monthRows, todayRows } from "./sheet-sync";
+import { archiveRows, buildSheetPayload, monthKeysFor, monthRows, recentDateKeys, todayRows } from "./sheet-sync";
 
 const day = (over: Partial<DayRow> = {}): DayRow => ({
   id: "d1",
@@ -70,8 +70,31 @@ describe("monthKeysFor", () => {
   });
 });
 
+describe("archiveRows", () => {
+  it("puts the date first, then the Today cells, and never carries the mobile number", () => {
+    const [row] = archiveRows([day({ dateKey: "2026-12-21" })]);
+    expect(row).toEqual(["2026-12-21", "Ravi", "Indore", "COMPLETE", "09:10", "18:00", "8.5", "", "", "OK"]);
+    expect(row.join("|")).not.toContain("9999999999");
+  });
+
+  it("has no row for a supervisor who did not check in (that exists only in the Today view)", () => {
+    expect(archiveRows([])).toEqual([]);
+    expect(buildSheetPayload({ rows: [], recentRows: [], notYet: [{ id: "u2", name: "Asha", sites: ["Cuttack"] }], grids: [], asOf: "x" }).archive).toEqual([]);
+  });
+});
+
+describe("recentDateKeys", () => {
+  it("returns today and the 2 days before, newest first, across month and year ends", () => {
+    expect(recentDateKeys("2026-12-22")).toEqual(["2026-12-22", "2026-12-21", "2026-12-20"]);
+    expect(recentDateKeys("2026-01-01")).toEqual(["2026-01-01", "2025-12-31", "2025-12-30"]);
+  });
+});
+
 describe("buildSheetPayload", () => {
-  it("carries the as-of stamp", () => {
-    expect(buildSheetPayload({ rows: [], notYet: [], grids: [], asOf: "2026-12-22 10:00" })).toEqual({ today: [], months: [], asOf: "2026-12-22 10:00" });
+  it("carries the as-of stamp and keeps Today and Archive separate", () => {
+    expect(buildSheetPayload({ rows: [], recentRows: [], notYet: [], grids: [], asOf: "2026-12-22 10:00" })).toEqual({ today: [], months: [], archive: [], asOf: "2026-12-22 10:00" });
+    const p = buildSheetPayload({ rows: [day()], recentRows: [day(), day({ dateKey: "2026-12-21" })], notYet: [], grids: [], asOf: "x" });
+    expect(p.today).toHaveLength(1);
+    expect(p.archive.map((r) => r[0])).toEqual(["2026-12-22", "2026-12-21"]);
   });
 });

@@ -4,11 +4,12 @@ import { timingSafeEqual } from "node:crypto";
 import { ensureDbAwake } from "@/lib/db";
 import { getDaysFor, getMonthGrid, type MonthGrid } from "@/lib/attendance/admin-data";
 import { istClock, istDateKey } from "@/lib/attendance/rules";
-import { buildSheetPayload, monthKeysFor, pushToSheet, sheetSyncConfigured } from "@/lib/attendance/sheet-sync";
+import { buildSheetPayload, monthKeysFor, pushToSheet, recentDateKeys, sheetSyncConfigured } from "@/lib/attendance/sheet-sync";
 
 /**
- * Every ~10 minutes, called by .github/workflows/attendance-sheet.yml: copies today's attendance and the
- * last 4 months into the Google Sheet (one-way; the website stays the source of truth).
+ * Every ~10 minutes, called by .github/workflows/attendance-sheet.yml: copies today's attendance, the last 4 months and
+ * the last 3 days of day records into the Google Sheet (one-way push). The sheet's Archive / Data_Months tabs only ever
+ * grow (docs/attendance-sheet-receiver.gs), so it keeps the record even if this database is lost.
  * Same guard as /api/cron/attendance-gap: `Authorization: Bearer <CRON_SECRET>`; with no CRON_SECRET the route refuses to run.
  */
 export async function GET(request: NextRequest) {
@@ -27,11 +28,14 @@ export async function GET(request: NextRequest) {
   const todayKey = istDateKey(now);
   try {
     const { rows, notYet } = await getDaysFor(todayKey);
+    // Today plus the 2 days before: the Archive tab may still correct those (the receiver freezes older rows).
+    const recentRows = [...rows];
+    for (const key of recentDateKeys(todayKey).slice(1)) recentRows.push(...(await getDaysFor(key)).rows);
     const grids: MonthGrid[] = [];
     for (const month of monthKeysFor(todayKey)) grids.push(await getMonthGrid(month, todayKey));
-    const payload = buildSheetPayload({ rows, notYet, grids, asOf: `${todayKey} ${istClock(now)}` });
+    const payload = buildSheetPayload({ rows, recentRows, notYet, grids, asOf: `${todayKey} ${istClock(now)}` });
     await pushToSheet(payload);
-    return NextResponse.json({ ok: true, todayRows: payload.today.length, monthRows: payload.months.length });
+    return NextResponse.json({ ok: true, todayRows: payload.today.length, monthRows: payload.months.length, archiveRows: payload.archive.length });
   } catch (e) {
     console.error("[attendance] sheet sync failed", e);
     return NextResponse.json({ ok: false, error: "sheet sync failed" }, { status: 502 });
