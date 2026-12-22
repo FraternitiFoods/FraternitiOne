@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import type { LiveRow, RoutePoint } from "./live-types";
 import { istClock } from "./rules";
 import { getAttendanceSettings } from "./settings";
-import { ago, MAX_TRACKING_HOURS, trackingStatus } from "./tracking";
+import { ago, MAX_TRACKING_HOURS, trackerNote, trackingStatus } from "./tracking";
 
 /** Everyone who is checked in with tracking right now, with their last known point. Read-only, computed per request. */
 export async function getLiveRows(now: Date = new Date()): Promise<LiveRow[]> {
@@ -13,7 +13,7 @@ export async function getLiveRows(now: Date = new Date()): Promise<LiveRow[]> {
   const days = await db.attDay.findMany({
     where: { status: "OPEN", checkOutAt: null, checkInAt: { gte: new Date(now.getTime() - MAX_TRACKING_HOURS * 3_600_000) }, trackingTokenHash: { not: null } },
     select: {
-      id: true, userId: true, siteId: true, checkInAt: true, lastLat: true, lastLng: true, lastDistanceM: true, lastAccuracyM: true, lastPingAt: true, fakeGpsSeen: true,
+      id: true, userId: true, siteId: true, checkInAt: true, lastLat: true, lastLng: true, lastDistanceM: true, lastAccuracyM: true, lastPingAt: true, fakeGpsSeen: true, trackerFixAt: true, trackerDiag: true, trackerDiagAt: true, trackerAppVersion: true,
       user: { select: { name: true, username: true } }, site: { select: { name: true } },
     },
     orderBy: { checkInAt: "asc" },
@@ -37,6 +37,7 @@ export async function getLiveRows(now: Date = new Date()): Promise<LiveRow[]> {
       status: trackingStatus({ distanceM: d.lastDistanceM, accuracyM: d.lastAccuracyM, radiusM: geo?.radiusM ?? null, lastPingAt: d.lastPingAt, checkInAt: d.checkInAt, now, gapMinutes: settings.signalGapFlagMinutes }),
       checkInClock: d.checkInAt ? istClock(d.checkInAt) : "",
       fakeGps: d.fakeGpsSeen,
+      phoneNote: trackerNote({ diagAt: d.trackerDiagAt, fixAt: d.trackerFixAt, diag: d.trackerDiag, appVersion: d.trackerAppVersion, now }),
     };
   });
 }

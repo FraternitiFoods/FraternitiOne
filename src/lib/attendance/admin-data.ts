@@ -4,7 +4,7 @@ import type { AttDay, AttEvent } from "@prisma/client";
 import { db } from "@/lib/db";
 import { dayFlags, dayStrip, monthCell, monthDateKeys, monthTotals, type MonthCode } from "./admin-rules";
 import { dbDateOf, EVENT_FLAGS, isSunday, istClock, istDateKey, windowStatuses, type WindowStatus } from "./rules";
-import { ago, trackingStatus, type TrackingStatus } from "./tracking";
+import { ago, trackerNote, trackingStatus, type TrackingStatus } from "./tracking";
 import { windowsOf } from "./settings-shape";
 import { getAttendanceSettings } from "./settings";
 
@@ -28,7 +28,7 @@ export type DayRow = {
   strip: ReturnType<typeof dayStrip>;
   events: { id: string; type: AttEvent["type"]; time: string; hasPhoto: boolean; distanceM: number | null }[];
   /** Live tracking of a still-open day (null when tracking is off or the day is closed). */
-  tracking: { status: TrackingStatus; distanceM: number | null; lastSeenClock: string | null; ago: string } | null;
+  tracking: { status: TrackingStatus; distanceM: number | null; lastSeenClock: string | null; ago: string; phoneNote: string | null } | null;
 };
 
 type DayWithRefs = AttDay & { user: { name: string; username: string | null }; site: { name: string }; events: AttEvent[] };
@@ -70,6 +70,7 @@ function toRow(day: DayWithRefs, windowsJson: unknown, now: Date, track: TrackCt
             distanceM: day.lastDistanceM,
             lastSeenClock: day.lastPingAt ? istClock(day.lastPingAt) : null,
             ago: ago(day.lastPingAt, now),
+            phoneNote: trackerNote({ diagAt: day.trackerDiagAt, fixAt: day.trackerFixAt, diag: day.trackerDiag, appVersion: day.trackerAppVersion, now }),
           }
         : null,
   };

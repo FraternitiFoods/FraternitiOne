@@ -299,6 +299,22 @@ export async function acceptAttendanceConsent(): Promise<ActionResult> {
   });
 }
 
+/** Live-tracking consent (Android app, first open): the acceptance time is kept in the audit log, next to the camera/location consent above. */
+export async function acceptTrackingConsent(): Promise<ActionResult> {
+  return guarded(async () => {
+    const user = await requireUser();
+    if (!canUseAttendance(user)) return fail("Aapko ye karne ki permission nahi hai.");
+    await writeAuditEvent(db, {
+      actor: user,
+      entityType: "AttTrackingConsent",
+      entityId: user.id,
+      action: "CREATE",
+      newValue: { accepted: "location recorded from Check In to Check Out, visible to Admin" },
+    });
+    return { ok: true };
+  });
+}
+
 // ---- Review, manual entry, phone reset (logic + rules in lib/attendance/admin-store.ts) ----
 async function adminRun(fn: (admin: Awaited<ReturnType<typeof requireAttendanceAdminActor>>) => Promise<ActionResult>): Promise<ActionResult> {
   const result = await guarded(async () => fn(await requireAttendanceAdminActor()));

@@ -5,6 +5,8 @@
  */
 
 export type TrackerPermissions = { location: boolean; background: boolean; notifications: boolean; gpsOn: boolean; batteryUnrestricted: boolean };
+/** Only apps built after 2026-12-22 have these; an older installed app rejects the call, which the page treats as "not available". */
+export type TrackerInfo = { versionName: string; versionCode: number; manufacturer: string; sdk: number };
 export type TrackerStatus = { enabled: boolean; sent: number; failed: number; queued: number; lastFixAt: number; lastSendAt: number; lastError: string };
 
 type Bridge = { nativePromise?: (plugin: string, method: string, options?: object) => Promise<unknown> };
@@ -31,6 +33,8 @@ export const nativeTracker = {
   requestBattery: () => call<void>("requestBatteryExemption"),
   requestBackground: () => call<TrackerPermissions>("requestBackground"),
   openAppSettings: () => call<void>("openAppSettings"),
+  info: () => call<TrackerInfo>("info"),
+  openAutostart: () => call<void>("openAutostart"),
   start: (token: string) => call<void>("start", { url: window.location.origin, path: "/api/attendance/ping", token }),
   stop: () => call<void>("stop"),
 };

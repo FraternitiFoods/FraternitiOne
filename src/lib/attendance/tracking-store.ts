@@ -2,7 +2,7 @@ import "server-only";
 
 import { db } from "@/lib/db";
 import { haversineM } from "./rules";
-import { clampRecordedAt, hashTrackingToken, isUsableFix, newTrackingToken, trackingExpired, type PingPoint } from "./tracking";
+import { clampRecordedAt, hashTrackingToken, isUsableFix, newTrackingToken, trackingExpired, type PingDiag, type PingPoint } from "./tracking";
 
 /** DB side of live tracking: token lifecycle and storing points. The rules themselves are in tracking.ts. */
 
@@ -26,6 +26,15 @@ export async function findTrackedDay(token: string, now: Date = new Date()) {
   if (!day || !day.checkInAt || day.checkOutAt || day.status !== "OPEN" || !day.user.isActive) return null;
   if (trackingExpired(day.checkInAt, now)) return null; // forgotten Check Out: the app is told to stop
   return { id: day.id, siteId: day.siteId, checkInAt: day.checkInAt, lastPingAt: day.lastPingAt };
+}
+
+/** What the phone says about itself (last GPS fix, last error, app version). Kept on the day so the Admin can see why there are no points. */
+export async function storeDiag(dayId: string, diag: PingDiag, now: Date): Promise<void> {
+  const fixAt = diag.fixAtMs ? new Date(Math.min(diag.fixAtMs, now.getTime())) : null; // never in the future
+  await db.attDay.update({
+    where: { id: dayId },
+    data: { trackerDiagAt: now, trackerDiag: diag.error, trackerAppVersion: diag.appVersion, ...(fixAt ? { trackerFixAt: fixAt } : {}) },
+  });
 }
 
 /** Stores a batch (a retry of the same point is ignored) and moves the day's "latest point" forward. Returns how many were kept. */

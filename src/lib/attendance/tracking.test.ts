@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, clampRecordedAt, gapAlertDue, hashTrackingToken, isUsableFix, newTrackingToken, parsePingBody, trackingExpired, trackingStatus } from "./tracking";
+import { ago, clampRecordedAt, gapAlertDue, hashTrackingToken, isUsableFix, newTrackingToken, parsePingBody, trackerNote, trackingExpired, trackingStatus } from "./tracking";
 
 const T0 = Date.parse("2026-12-19T05:00:00Z");
 const min = (n: number) => n * 60_000;
@@ -27,8 +27,23 @@ describe("parsePingBody", () => {
     const r = parsePingBody({ points: [{ lat: 1, lng: 2, t: T0 }] });
     expect(r.ok && r.points[0]).toEqual({ lat: 1, lng: 2, accuracyM: null, t: T0, simulated: false, kind: null });
   });
+  it("accepts a diag-only report (no points) and cleans the text", () => {
+    const r = parsePingBody({ points: [], diag: { fixAt: 0, err: "  no fix\nyet\u0007  ", v: "1.1" } });
+    expect(r.ok && r.points).toHaveLength(0);
+    expect(r.ok && r.diag).toEqual({ fixAtMs: null, error: "no fix yet", appVersion: "1.1" });
+  });
+  it("keeps the phone's last fix time and drops empty text", () => {
+    const r = parsePingBody({ points: [good], diag: { fixAt: T0, err: "   " } });
+    expect(r.ok && r.diag).toEqual({ fixAtMs: T0, error: null, appVersion: null });
+  });
+  it("has no diag when none is sent", () => {
+    const r = parsePingBody({ points: [good] });
+    expect(r.ok && r.diag).toBeNull();
+  });
   it("rejects empty, huge and malformed bodies", () => {
     expect(parsePingBody({ points: [] }).ok).toBe(false);
+    expect(parsePingBody({}).ok).toBe(false);
+    expect(parsePingBody({ points: [], diag: { err: "x".repeat(501) } }).ok).toBe(false);
     expect(parsePingBody({ points: Array.from({ length: 101 }, () => good) }).ok).toBe(false);
     expect(parsePingBody({ points: [{ ...good, lat: 91 }] }).ok).toBe(false);
     expect(parsePingBody({ points: [{ ...good, t: "now" }] }).ok).toBe(false);
@@ -136,5 +151,18 @@ describe("trackingExpired", () => {
   it("is false up to 14 hours after Check In and true after", () => {
     expect(trackingExpired(checkIn, new Date(T0 + 14 * 3_600_000))).toBe(false);
     expect(trackingExpired(checkIn, new Date(T0 + 14 * 3_600_000 + 1))).toBe(true);
+  });
+});
+
+describe("trackerNote", () => {
+  const now = new Date(T0);
+  it("is null when the phone never reported", () => {
+    expect(trackerNote({ diagAt: null, fixAt: null, diag: null, appVersion: null, now })).toBeNull();
+  });
+  it("says the phone is alive but has no fix", () => {
+    expect(trackerNote({ diagAt: new Date(T0 - min(2)), fixAt: null, diag: null, appVersion: "1.1", now })).toBe("Phone reported 2 min ago · no GPS fix yet · app 1.1");
+  });
+  it("shows the last fix and the last error", () => {
+    expect(trackerNote({ diagAt: new Date(T0), fixAt: new Date(T0 - min(9)), diag: "http 500", appVersion: null, now })).toBe("Phone reported just now · GPS fix 9 min ago · error: http 500");
   });
 });

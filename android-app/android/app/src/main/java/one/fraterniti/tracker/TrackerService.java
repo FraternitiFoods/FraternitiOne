@@ -13,10 +13,12 @@ import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.location.Location;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import androidx.core.content.ContextCompat;
 import com.google.android.gms.location.FusedLocationProviderClient;
+import com.google.android.gms.location.LocationAvailability;
 import com.google.android.gms.location.LocationCallback;
 import com.google.android.gms.location.LocationRequest;
 import com.google.android.gms.location.LocationResult;
@@ -46,6 +48,17 @@ public class TrackerService extends Service {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private Location lastSent;
     private long lastSentAt = 0;
+    /** Checks once a minute whether the phone has been silent long enough to report "alive, but no GPS fix" to the server. */
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            io.execute(() -> flush(true));
+            handler.postDelayed(this, 60_000L);
+        }
+    };
+    private boolean tickScheduled = false;
+    private String versionName = null;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -68,6 +81,10 @@ public class TrackerService extends Service {
             return START_NOT_STICKY;
         }
         startUpdates();
+        if (!tickScheduled) {
+            tickScheduled = true;
+            handler.postDelayed(tick, 60_000L);
+        }
         return START_STICKY;
     }
 
@@ -108,7 +125,14 @@ public class TrackerService extends Service {
             @Override
             public void onLocationResult(LocationResult result) {
                 for (Location loc : result.getLocations()) handle(loc);
-                io.execute(TrackerService.this::flush);
+                TrackerStore.prefs(TrackerService.this).edit().putString("gpsNote", "").apply();
+                io.execute(() -> flush(false));
+            }
+
+            @Override
+            public void onLocationAvailability(LocationAvailability availability) {
+                // The phone has location switched off or cannot find a position: remembered so the Admin can see why points stop.
+                if (!availability.isLocationAvailable()) TrackerStore.prefs(TrackerService.this).edit().putString("gpsNote", "GPS signal not available").apply();
             }
         };
         try {
@@ -145,21 +169,48 @@ public class TrackerService extends Service {
         }
     }
 
-    /** Uploads queued points, oldest first. A point leaves the queue only after the server answered 2xx. */
-    private void flush() {
+    private String appVersion() {
+        if (versionName == null) {
+            try {
+                versionName = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (Exception e) {
+                versionName = "";
+            }
+        }
+        return versionName == null ? "" : versionName;
+    }
+
+    /** What this phone knows about itself, sent with every upload so the Admin can see WHY there are no points. */
+    private JSONObject diag(SharedPreferences p) throws Exception {
+        String err = p.getString("lastError", "");
+        if (err.isEmpty()) err = p.getString("gpsNote", "");
+        return new JSONObject().put("fixAt", p.getLong("lastFixAt", 0)).put("err", err).put("v", appVersion());
+    }
+
+    /**
+     * Uploads queued points, oldest first. A point leaves the queue only after the server answered 2xx.
+     * With nothing queued, a timer call (diagTick) sends a points-free report once per heartbeat, so a phone that is alive but has
+     * no GPS fix still shows up on the Admin screen with a reason instead of silence.
+     */
+    private void flush(boolean diagTick) {
         SharedPreferences p = TrackerStore.prefs(this);
         String url = p.getString("url", "");
         String token = p.getString("token", "");
         String path = p.getString("path", "/api/attendance/ping");
-        if (url.isEmpty()) return;
+        if (url.isEmpty() || !p.getBoolean("enabled", false)) return;
         for (int round = 0; round < 5; round++) {
             List<String> batch = TrackerStore.peek(this, 50);
-            if (batch.isEmpty()) return;
+            boolean diagOnly = batch.isEmpty();
+            if (diagOnly) {
+                long heartbeatMs = p.getInt("heartbeatSec", 300) * 1000L;
+                long last = Math.max(p.getLong("lastSendAt", 0), p.getLong("lastDiagAt", 0));
+                if (!diagTick || System.currentTimeMillis() - last < heartbeatMs) return;
+            }
             HttpURLConnection c = null;
             try {
                 JSONArray arr = new JSONArray();
                 for (String line : batch) arr.put(new JSONObject(line));
-                byte[] body = new JSONObject().put("points", arr).toString().getBytes(StandardCharsets.UTF_8);
+                byte[] body = new JSONObject().put("points", arr).put("diag", diag(p)).toString().getBytes(StandardCharsets.UTF_8);
                 c = (HttpURLConnection) new URL(url + path).openConnection();
                 c.setRequestMethod("POST");
                 c.setConnectTimeout(15_000);
@@ -172,9 +223,14 @@ public class TrackerService extends Service {
                 }
                 int code = c.getResponseCode();
                 if (code >= 200 && code < 300) {
+                    long now = System.currentTimeMillis();
+                    if (diagOnly) {
+                        p.edit().putLong("lastDiagAt", now).apply();
+                        return;
+                    }
                     TrackerStore.drop(this, batch.size());
                     TrackerStore.addCount(this, "sent", batch.size());
-                    p.edit().putLong("lastSendAt", System.currentTimeMillis()).putString("lastError", "").apply();
+                    p.edit().putLong("lastSendAt", now).putLong("lastDiagAt", now).putString("lastError", "").apply();
                 } else if (code == 401 || code == 403 || code == 410) {
                     // The server ended tracking (checked out, day closed, tracking switched off): stop for good and forget the queue.
                     TrackerStore.drop(this, Integer.MAX_VALUE);
@@ -199,6 +255,8 @@ public class TrackerService extends Service {
 
     @Override
     public void onDestroy() {
+        handler.removeCallbacks(tick);
+        tickScheduled = false;
         if (client != null && callback != null) client.removeLocationUpdates(callback);
         callback = null;
         super.onDestroy();

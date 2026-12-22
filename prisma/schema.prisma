@@ -1847,6 +1847,11 @@ model AttDay {
   /// When the "no signal for N minutes" alert was last sent for this day (also shows the "Tracking gap" flag).
   gapAlertedAt      DateTime?
   fakeGpsSeen       Boolean   @default(false)
+  /// What the phone says about itself (see HANDOFF-live-tracking.md): lets the Admin see WHY a tracked supervisor shows no points.
+  trackerFixAt      DateTime?
+  trackerDiag       String?
+  trackerDiagAt     DateTime?
+  trackerAppVersion String?
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
 

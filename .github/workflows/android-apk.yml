@@ -2,6 +2,9 @@ name: Android APK
 
 # Builds the Capacitor tracking app (android-app/) as a debug APK that opens the live site. Runs when that folder changes, or by hand.
 # By hand you can point it at another address (for example an ngrok URL) to test against a local server.
+# Secrets (all optional, the build still works without them):
+#   ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD: fixed signing key, so a new APK installs over the old one.
+#   B2_ENDPOINT / B2_KEY_ID / B2_APPLICATION_KEY / B2_BUCKET_NAME: publishes the APK to storage for https://fraterniti.one/app (new-main pushes only).
 on:
   push:
     branches: [new-main]
@@ -16,6 +19,8 @@ on:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    env:
+      B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
     defaults:
       run:
         working-directory: android-app
@@ -42,7 +47,7 @@ jobs:
             const fs = require("fs");
             const url = process.env.APP_URL.replace(/\/$/, "");
             const c = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
-            c.server = { url, allowNavigation: [new URL(url).host] };
+            c.server = { ...c.server, url, allowNavigation: [new URL(url).host] };
             fs.writeFileSync("capacitor.config.json", JSON.stringify(c, null, 2));
           '
 
@@ -54,8 +59,23 @@ jobs:
       - name: Accept Android SDK licences
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
+      - name: Fixed signing key (only when the secret exists)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tracker.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/tracker.jks" >> "$GITHUB_ENV"
+          else
+            echo "No fixed signing key secret: using the default debug key."
+          fi
+
       - name: Build debug APK
         working-directory: android-app/android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew assembleDebug --no-daemon
 
       - uses: actions/upload-artifact@v4
@@ -63,3 +83,26 @@ jobs:
           name: fraterniti-tracker-debug-apk
           path: android-app/android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+
+      # Publishes the APK so https://fraterniti.one/app can hand out a plain download link (no GitHub login) and the app can
+      # tell supervisors a newer version exists. Only for real new-main builds, never for test builds pointed at another site.
+      - name: Publish to storage for fraterniti.one/app
+        if: ${{ env.B2_KEY_ID != '' && github.ref == 'refs/heads/new-main' && github.event.inputs.app_url == '' }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+          B2_ENDPOINT: ${{ secrets.B2_ENDPOINT }}
+          B2_BUCKET_NAME: ${{ secrets.B2_BUCKET_NAME }}
+          # Backblaze B2 rejects the newer default checksum headers of AWS CLI v2.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          ENDPOINT="$B2_ENDPOINT"
+          case "$ENDPOINT" in http*) ;; *) ENDPOINT="https://$ENDPOINT" ;; esac
+          export AWS_DEFAULT_REGION="$(echo "$ENDPOINT" | sed -E 's#^https?://s3\.([^.]+)\..*#\1#')"
+          CODE="$(grep -E '^\s*versionCode' android/app/build.gradle | head -1 | tr -dc '0-9')"
+          NAME="$(grep -E '^\s*versionName' android/app/build.gradle | head -1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          echo "{\"versionCode\":$CODE,\"versionName\":\"$NAME\"}" > "$RUNNER_TEMP/version.json"
+          aws s3 cp android/app/build/outputs/apk/debug/app-debug.apk "s3://$B2_BUCKET_NAME/apk/latest.apk" --endpoint-url "$ENDPOINT" --content-type application/vnd.android.package-archive
+          aws s3 cp "$RUNNER_TEMP/version.json" "s3://$B2_BUCKET_NAME/apk/version.json" --endpoint-url "$ENDPOINT" --content-type application/json
+          echo "Published version $NAME ($CODE) to apk/latest.apk"

@@ -4,7 +4,7 @@ import { ensureDbAwake } from "@/lib/db";
 import { getAttendanceSettings } from "@/lib/attendance/settings";
 import { createRateLimiter } from "@/lib/onboarding/chat-rate-limit";
 import { hashTrackingToken, parsePingBody } from "@/lib/attendance/tracking";
-import { findTrackedDay, storePings } from "@/lib/attendance/tracking-store";
+import { findTrackedDay, storeDiag, storePings } from "@/lib/attendance/tracking-store";
 
 /**
  * Live location points from the Android app's background service (no browser, no session cookie: the app may be closed).
@@ -41,6 +41,8 @@ export async function POST(request: NextRequest) {
   const day = await findTrackedDay(m[1]);
   if (!day) return stop(401);
 
-  const stored = await storePings(day, body.points, new Date());
+  const now = new Date();
+  const stored = body.points.length > 0 ? await storePings(day, body.points, now) : 0;
+  if (body.diag) await storeDiag(day.id, body.diag, now);
   return NextResponse.json({ ok: true, stored });
 }

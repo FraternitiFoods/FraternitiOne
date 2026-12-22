@@ -136,6 +136,7 @@ export function LiveMapView({ initialRows, enabled }: { initialRows: LiveRow[]; 
                 </div>
                 <div className="text-xs text-muted-foreground">{r.siteName} · in {r.checkInClock}</div>
                 <div className="mt-1 text-sm">{r.distanceM != null ? `${Math.round(r.distanceM)} m from site` : "Distance unknown"} · {r.ago}</div>
+                {r.phoneNote && (r.status === "NO_DATA" || r.status === "SIGNAL_LOST") && <div className="mt-1 text-xs text-muted-foreground">{r.phoneNote}</div>}
                 {r.fakeGps && <div className="mt-1 text-xs font-medium text-red-700">Fake GPS was detected today</div>}
               </button>
               {r.last && (

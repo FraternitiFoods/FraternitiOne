@@ -29,17 +29,40 @@ const PointSchema = z.object({
   sim: z.boolean().optional(),
   kind: z.enum(["move", "heartbeat"]).optional(),
 });
-const BodySchema = z.object({ points: z.array(PointSchema).min(1).max(MAX_PINGS_PER_REQUEST) });
+/** What the phone says about itself: lets the Admin see why a tracked supervisor shows no points. Sent with points, or alone when there is no fix. */
+const DiagSchema = z.object({
+  /** Phone time of its last GPS fix (epoch ms), 0 / missing = it never had one. */
+  fixAt: z.number().int().min(0).nullish(),
+  err: z.string().max(500).nullish(),
+  v: z.string().max(40).nullish(),
+});
+const BodySchema = z
+  .object({ points: z.array(PointSchema).max(MAX_PINGS_PER_REQUEST), diag: DiagSchema.nullish() })
+  // An empty batch is only valid as a "diag-only" report (a body with neither is junk).
+  .refine((b) => b.points.length > 0 || !!b.diag);
 
 export type PingPoint = { lat: number; lng: number; accuracyM: number | null; t: number; simulated: boolean; kind: string | null };
+export type PingDiag = { fixAtMs: number | null; error: string | null; appVersion: string | null };
 
-export function parsePingBody(raw: unknown): { ok: true; points: PingPoint[] } | { ok: false } {
+/** Free text from a phone is shown to Admins: control characters out, short. */
+function cleanText(v: string | null | undefined, max: number): string | null {
+  const t = Array.from(v ?? "")
+    .map((ch) => (ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 ? " " : ch))
+    .join("")
+    .trim()
+    .slice(0, max);
+  return t === "" ? null : t;
+}
+
+export function parsePingBody(raw: unknown): { ok: true; points: PingPoint[]; diag: PingDiag | null } | { ok: false } {
   const parsed = BodySchema.safeParse(raw);
   if (!parsed.success) return { ok: false };
   const points = parsed.data.points
     .filter((p) => !(p.lat === 0 && p.lng === 0)) // "no fix" value
     .map((p) => ({ lat: p.lat, lng: p.lng, accuracyM: p.acc ?? null, t: p.t, simulated: p.sim === true, kind: p.kind ?? null }));
-  return { ok: true, points };
+  const d = parsed.data.diag;
+  const diag: PingDiag | null = d ? { fixAtMs: d.fixAt ? d.fixAt : null, error: cleanText(d.err, 200), appVersion: cleanText(d.v, 40) } : null;
+  return { ok: true, points, diag };
 }
 
 /**
@@ -99,6 +122,17 @@ export function ago(at: Date | null, now: Date): string {
   if (min < 60) return `${min} min ago`;
   const h = Math.floor(min / 60);
   return `${h} h ${min % 60} min ago`;
+}
+
+/** One line for the Admin about what the phone reported: "Phone reported 2 min ago · GPS fix 9 min ago · app 1.1". Null when it never reported. */
+export function trackerNote(i: { diagAt: Date | null; fixAt: Date | null; diag: string | null; appVersion: string | null; now: Date }): string | null {
+  if (!i.diagAt && !i.fixAt) return null;
+  const parts: string[] = [];
+  if (i.diagAt) parts.push(`Phone reported ${ago(i.diagAt, i.now)}`);
+  parts.push(i.fixAt ? `GPS fix ${ago(i.fixAt, i.now)}` : "no GPS fix yet");
+  if (i.diag) parts.push(`error: ${i.diag}`);
+  if (i.appVersion) parts.push(`app ${i.appVersion}`);
+  return parts.join(" · ");
 }
 
 /**

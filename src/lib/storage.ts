@@ -263,3 +263,29 @@ export async function deleteTrackerEvidenceObject(params: { key: string }): Prom
   const { endpoint, keyId, applicationKey, bucketName } = requireB2Config();
   await getClient(endpoint, keyId, applicationKey).send(new DeleteObjectCommand({ Bucket: bucketName, Key: params.key }));
 }
+
+/**
+ * The supervisor Android app (android-app/, built by .github/workflows/android-apk.yml) is published to the same bucket so
+ * fraterniti.one/app can hand out a link that does not need a GitHub login. `version.json` is `{ "versionCode": n, "versionName": "x" }`.
+ */
+export const APK_KEY = "apk/latest.apk";
+export const APK_VERSION_KEY = "apk/version.json";
+
+/** Short-lived download link for the current APK (forces a download with a clear file name). */
+export async function getApkDownloadUrl(): Promise<string> {
+  const { endpoint, keyId, applicationKey, bucketName } = requireB2Config();
+  const command = new GetObjectCommand({ Bucket: bucketName, Key: APK_KEY, ResponseContentDisposition: 'attachment; filename="Fraterniti-Tracker.apk"', ResponseContentType: "application/vnd.android.package-archive" });
+  return getSignedUrl(getClient(endpoint, keyId, applicationKey), command, { expiresIn: 60 * 10 });
+}
+
+/** Newest published app version, or null when nothing is published yet / storage is not configured (never throws). */
+export async function getApkVersion(): Promise<{ versionCode: number; versionName: string } | null> {
+  if (!isB2Configured()) return null;
+  try {
+    const parsed = JSON.parse((await getObjectBuffer(APK_VERSION_KEY)).toString("utf8")) as { versionCode?: unknown; versionName?: unknown };
+    if (typeof parsed.versionCode !== "number" || !Number.isInteger(parsed.versionCode) || parsed.versionCode < 1) return null;
+    return { versionCode: parsed.versionCode, versionName: typeof parsed.versionName === "string" ? parsed.versionName.slice(0, 20) : "" };
+  } catch {
+    return null;
+  }
+}

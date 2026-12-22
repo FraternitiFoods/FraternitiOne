@@ -4,11 +4,18 @@
   "webDir": "www",
   "server": {
     "url": "https://fraterniti.one",
-    "allowNavigation": ["fraterniti.one"]
+    "allowNavigation": [
+      "fraterniti.one"
+    ],
+    "errorPath": "offline.html"
   },
   "android": {
     "useLegacyBridge": true,
     "appendUserAgent": "FraternitiTracker/1"
   },
-  "plugins": { "CapacitorHttp": { "enabled": false } }
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": false
+    }
+  }
 }

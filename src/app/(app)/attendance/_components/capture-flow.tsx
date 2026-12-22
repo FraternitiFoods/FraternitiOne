@@ -15,6 +15,8 @@ type Props = {
   selfieRequired: boolean;
   /** ISO time of today's check in; only used for the Check Out confirm screen. */
   checkInAtIso: string | null;
+  /** Live tracking is ON for this supervisor: the first-use text must not say "never in the background". */
+  tracked?: boolean;
   onClose: (done: boolean) => void;
 };
 
@@ -22,7 +24,7 @@ const CONSENT_KEY = "fo_att_consent";
 const LABEL = { CHECK_IN: ["चेक इन", "Check In"], PRESENCE: ["प्रेज़ेंस चेक", "Presence Check"], CHECK_OUT: ["चेक आउट", "Check Out"] } as const;
 
 /** Full-screen capture: camera -> one big round button -> GPS + upload -> green tick. Nothing is lost on a bad network: Retry reuses the photo and GPS in memory. */
-export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtIso, onClose }: Props) {
+export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtIso, tracked = false, onClose }: Props) {
   const [phase, setPhase] = useState<Phase>("consent");
   // Shown on the Check Out confirm screen only. Read once when the screen opens (display, not a rule).
   const [since] = useState(() => {
@@ -217,8 +219,12 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtI
         {phase === "consent" && (
           <>
             <Camera className="size-14 text-primary" />
-            <p className="text-xl font-semibold">कैमरा और लोकेशन सिर्फ़ अटेंडेंस के लिए</p>
-            <p className="text-sm text-muted-foreground">Camera and location are used only when you tap Check In, Presence Check or Check Out. Never in the background.</p>
+            <p className="text-xl font-semibold">{tracked ? "कैमरा सिर्फ़ अटेंडेंस के लिए, लोकेशन चेक इन से चेक आउट तक" : "कैमरा और लोकेशन सिर्फ़ अटेंडेंस के लिए"}</p>
+            <p className="text-sm text-muted-foreground">
+              {tracked
+                ? "The camera is used only when you tap Check In, Presence Check or Check Out. Your location is recorded from Check In until Check Out (even with the app closed) and is visible to Admin."
+                : "Camera and location are used only when you tap Check In, Presence Check or Check Out. Never in the background."}
+            </p>
             <button type="button" onClick={acceptConsent} className="min-h-16 w-full rounded-2xl bg-primary px-6 text-xl font-semibold text-primary-foreground">
               ठीक है<span className="block text-sm font-normal">OK, continue</span>
             </button>

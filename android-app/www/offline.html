@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fraterniti Tracker</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #f6f7f9; color: #111; }
+  .card { margin: 24px; padding: 24px; max-width: 360px; background: #fff; border-radius: 20px; box-shadow: 0 1px 4px rgba(0,0,0,.12); text-align: center; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  p { margin: 6px 0; font-size: 15px; color: #444; }
+  button { margin-top: 18px; width: 100%; min-height: 56px; border: 0; border-radius: 16px; background: #059669; color: #fff; font-size: 18px; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Internet nahi chal raha</h1>
+  <p>Network ya signal check karo. Internet aate hi app apne aap khul jayegi.</p>
+  <p>No internet. The app opens by itself as soon as you are back online.</p>
+  <button type="button" onclick="go()">Dobara try karo / Retry</button>
+</div>
+<script>
+  // Shown by the app when the site cannot be loaded. Checks every 5 s while visible and opens the site the moment it answers.
+  var SITE = "https://fraterniti.one/attendance";
+  function go() { location.replace(SITE); }
+  function probe() {
+    if (document.visibilityState !== "visible") return;
+    fetch("https://fraterniti.one/api/health", { mode: "no-cors", cache: "no-store" }).then(go, function () {});
+  }
+  setInterval(probe, 5000);
+</script>
+</body>
+</html>

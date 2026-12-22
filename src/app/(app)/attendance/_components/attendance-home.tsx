@@ -96,6 +96,7 @@ export function AttendanceHome({ name, sites, defaultSiteId, action, windowLabel
           siteName={site.name}
           selfieRequired={selfieRequired}
           checkInAtIso={checkInAtIso}
+          tracked={tracked}
           onClose={(done) => {
             setOpen(false);
             if (done) router.refresh();

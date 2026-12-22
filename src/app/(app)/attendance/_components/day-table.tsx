@@ -53,6 +53,7 @@ export function DayTable({ rows, showDate = false, actions }: { rows: DayRow[]; 
                       : r.tracking.status === "NO_DATA"
                         ? "Waiting for location"
                         : `${r.tracking.distanceM != null ? `${Math.round(r.tracking.distanceM)} m from site` : "On map"}${r.tracking.status === "AWAY" ? " · away" : ""} · ${r.tracking.ago}`}
+                    {(r.tracking.status === "NO_DATA" || r.tracking.status === "SIGNAL_LOST") && r.tracking.phoneNote && <span className="block font-normal text-muted-foreground">{r.tracking.phoneNote}</span>}
                   </div>
                 )}
               </td>

@@ -16,6 +16,8 @@ export type LiveRow = {
   status: TrackingStatus;
   checkInClock: string;
   fakeGps: boolean;
+  /** What the phone reported about itself (last GPS fix, last error); null when it never reported. */
+  phoneNote: string | null;
 };
 
 export type RoutePoint = { lat: number; lng: number; time: string; kind: string | null };

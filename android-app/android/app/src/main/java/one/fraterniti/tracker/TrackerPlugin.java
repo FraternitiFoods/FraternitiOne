@@ -3,13 +3,16 @@ package one.fraterniti.tracker;
 import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
+import android.content.ComponentName;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.pm.PackageInfoCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -178,6 +181,67 @@ public class TrackerPlugin extends Plugin {
         o.put("lastFixAt", p.getLong("lastFixAt", 0));
         o.put("lastSendAt", p.getLong("lastSendAt", 0));
         o.put("lastError", p.getString("lastError", ""));
+        call.resolve(o);
+    }
+
+    /** App version and phone brand: the page uses them for the "new version" banner and the extra brand step. */
+    @PluginMethod
+    public void info(PluginCall call) {
+        Context c = getContext();
+        JSObject o = new JSObject();
+        try {
+            PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+            o.put("versionName", pi.versionName == null ? "" : pi.versionName);
+            o.put("versionCode", PackageInfoCompat.getLongVersionCode(pi));
+        } catch (Exception e) {
+            o.put("versionName", "");
+            o.put("versionCode", 0);
+        }
+        o.put("manufacturer", Build.MANUFACTURER == null ? "" : Build.MANUFACTURER);
+        o.put("sdk", Build.VERSION.SDK_INT);
+        call.resolve(o);
+    }
+
+    /**
+     * Phone makers hide "Autostart" / "high background power" in their own security apps and change the screen names between software
+     * versions. These are the commonly used ones (from public lists, not all verified on real phones): try each, the first that opens wins,
+     * and the app's own settings page is the fallback. The result says which one opened so a failure can be diagnosed.
+     */
+    private static final String[][] AUTOSTART_SCREENS = {
+        {"com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"},
+        {"com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"},
+        {"com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"},
+        {"com.vivo.abe", "com.vivo.applicationbehaviorengine.ui.ExcessivePowerManagerActivity"},
+        {"com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"},
+        {"com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"},
+        {"com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"},
+        {"com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"},
+        {"com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+        {"com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"},
+        {"com.oneplus.security", "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity"},
+    };
+
+    @PluginMethod
+    public void openAutostart(PluginCall call) {
+        Context c = getContext();
+        JSObject o = new JSObject();
+        for (String[] s : AUTOSTART_SCREENS) {
+            try {
+                Intent i = new Intent();
+                i.setComponent(new ComponentName(s[0], s[1]));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                c.startActivity(i);
+                o.put("opened", s[0]);
+                call.resolve(o);
+                return;
+            } catch (Exception ignored) {
+                // not on this phone / not allowed to open: try the next one
+            }
+        }
+        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.getPackageName()));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        c.startActivity(i);
+        o.put("opened", "app-settings");
         call.resolve(o);
     }
 
