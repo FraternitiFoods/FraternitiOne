@@ -1,0 +1,27 @@
+name: Attendance sheet sync
+
+# Every ~10 minutes, 08:30-20:30 IST only (so the Neon database can sleep at night), asks the site to copy today's attendance
+# and the last 4 months into the Google Sheet (one-way copy; the website stays the source of truth).
+# GitHub only runs schedules from the repository's DEFAULT branch (new-main).
+# Needs the repository secret CRON_SECRET (same value as the Vercel env var of that name); Vercel also needs SHEET_WEBHOOK_URL and SHEET_WEBHOOK_SECRET.
+# OFF by default: scheduled runs are skipped (no request, so the Neon database is not woken) unless the repository VARIABLE
+# SHEET_SYNC_ENABLED is 'true' (Settings > Secrets and variables > Actions > Variables).
+# A manual run (workflow_dispatch) always goes through.
+on:
+  schedule:
+    - cron: "*/10 3-14 * * *" # UTC; = 08:30-20:30 IST
+  workflow_dispatch:
+
+jobs:
+  sync:
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.SHEET_SYNC_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the sheet sync
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          test -n "$CRON_SECRET" || { echo "CRON_SECRET secret is not set"; exit 1; }
+          curl --fail --silent --show-error --max-time 90 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            https://fraterniti.one/api/cron/attendance-sheet
