@@ -5,9 +5,9 @@ import { cookies } from "next/headers";
 import { randomBytes, createHash } from "node:crypto";
 import { db, ensureDbAwake } from "@/lib/db";
 import type { OnboardingStatus, Role } from "@prisma/client";
+import { sessionDurationMs } from "@/lib/session-duration";
 
 const COOKIE_NAME = "fo_session";
-const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -19,9 +19,9 @@ function hashToken(token: string): string {
  * opaque random token; only its hash is stored in the database, so a DB leak
  * alone can't be replayed as a valid session cookie.
  */
-export async function createSession(userId: string): Promise<void> {
+export async function createSession(userId: string, role?: Role): Promise<void> {
   const token = randomBytes(32).toString("hex");
-  const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
+  const expiresAt = new Date(Date.now() + sessionDurationMs(role));
 
   await db.session.create({
     data: {

@@ -10,6 +10,7 @@ import { isExternalRole, landingPathForRole } from "@/lib/role-access";
 import { normalizeMobile } from "@/lib/attendance/mobile";
 import { createRateLimiter } from "@/lib/onboarding/chat-rate-limit";
 import { headers } from "next/headers";
+import { isTrackerAppUserAgent } from "@/lib/tracker-app";
 
 const LoginSchema = z.object({
   identifier: z.string().trim().toLowerCase().min(1, { message: "Enter your email or username." }),
@@ -45,7 +46,10 @@ export async function login(
 
   const { identifier, password, next } = parsed.data;
 
-  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  const requestHeaders = await headers();
+  // The supervisor app shows plain Hinglish errors; the browser login keeps its English messages.
+  const inApp = isTrackerAppUserAgent(requestHeaders.get("user-agent"));
+  const ip = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
   if (!ipLimiter.check(ip)) return { error: "Bahut zyada koshish. Thodi der baad dobara try karo. / Too many attempts, try again later." };
 
   await ensureDbAwake();
@@ -57,7 +61,9 @@ export async function login(
 
   if (user && user.loginLockedUntil && user.loginLockedUntil > new Date()) {
     return {
-      error: "Too many wrong attempts. This account is locked for 15 minutes — try again later.",
+      error: inApp
+        ? "Bahut galat try ho gaye. 15 minute baad dobara karo ya manager ko call karo."
+        : "Too many wrong attempts. This account is locked for 15 minutes — try again later.",
     };
   }
 
@@ -84,22 +90,23 @@ export async function login(
         });
       }
     }
-    return { error: "Incorrect email/username or password." };
+    return { error: inApp ? "Number ya password galat hai." : "Incorrect email/username or password." };
   }
 
-  await db.user.update({
-    where: { id: user.id },
-    data: { loginFailedAttempts: 0, loginLockedUntil: null },
-  });
-
-  await createSession(user.id);
-
-  await writeAuditEvent(db, {
-    actor: { id: user.id, name: user.name, email: user.email, role: user.role },
-    entityType: "User",
-    entityId: user.id,
-    action: "LOGIN",
-  });
+  // The three writes do not depend on each other, so they run together (fewer database round trips = faster login).
+  // The counter reset is skipped in the usual case where there is nothing to reset.
+  await Promise.all([
+    user.loginFailedAttempts !== 0 || user.loginLockedUntil
+      ? db.user.update({ where: { id: user.id }, data: { loginFailedAttempts: 0, loginLockedUntil: null } })
+      : null,
+    createSession(user.id, user.role),
+    writeAuditEvent(db, {
+      actor: { id: user.id, name: user.name, email: user.email, role: user.role },
+      entityType: "User",
+      entityId: user.id,
+      action: "LOGIN",
+    }),
+  ]);
 
   // A franchisee's landing depends on their onboarding status, which login
   // doesn't load — send them via `/` (RootPage knows it) instead of another query.

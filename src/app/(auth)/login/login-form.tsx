@@ -1,18 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useEffect, useRef } from "react";
 import { login, type LoginState } from "./actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 
-export function LoginForm({ next }: { next?: string }) {
+const LAST_IDENTIFIER_KEY = "fo_last_login";
+
+export function LoginForm({ next, simple = false }: { next?: string; simple?: boolean }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(
     login,
     undefined
   );
+
+  if (simple) return <SimpleLoginForm next={next} state={state} action={action} pending={pending} />;
 
   return (
     <form action={action} className="space-y-4">
@@ -54,6 +58,106 @@ export function LoginForm({ next }: { next?: string }) {
       <Button type="submit" className="w-full" disabled={pending}>
         {pending ? "Signing in…" : "Sign in"}
       </Button>
+    </form>
+  );
+}
+
+/**
+ * Supervisor app login: mobile number + password only, big targets, Hinglish. React clears the form fields after a form action, so the number is put back by hand after a wrong password. Only the number is
+ * remembered on the phone (never the password).
+ */
+function SimpleLoginForm({
+  next,
+  state,
+  action,
+  pending,
+}: {
+  next?: string;
+  state: LoginState;
+  action: (payload: FormData) => void;
+  pending: boolean;
+}) {
+  const numberRef = useRef<HTMLInputElement>(null);
+  const lastTyped = useRef("");
+
+  // On open: fill the remembered number into the field (DOM only, no state) and focus the password, else the number.
+  useEffect(() => {
+    let saved = "";
+    try {
+      saved = window.localStorage.getItem(LAST_IDENTIFIER_KEY) ?? "";
+    } catch {
+      // storage blocked: fine, the field just starts empty
+    }
+    if (saved && numberRef.current) numberRef.current.value = saved;
+    document.getElementById(saved ? "password" : "identifier")?.focus();
+  }, []);
+
+  // After a failed login React clears the form: put the number back and jump to the password.
+  useEffect(() => {
+    if (!state?.error) return;
+    if (numberRef.current) numberRef.current.value = lastTyped.current;
+    document.getElementById("password")?.focus();
+  }, [state]);
+
+  return (
+    <form
+      action={action}
+      className="space-y-5"
+      onSubmit={() => {
+        lastTyped.current = numberRef.current?.value.trim() ?? "";
+        try {
+          window.localStorage.setItem(LAST_IDENTIFIER_KEY, lastTyped.current);
+        } catch {
+          // ignore
+        }
+      }}
+    >
+      {next && <input type="hidden" name="next" value={next} />}
+
+      <div className="space-y-2">
+        <Label htmlFor="identifier" className="text-base">
+          Mobile number
+        </Label>
+        <Input
+          id="identifier"
+          name="identifier"
+          type="text"
+          inputMode="tel"
+          autoComplete="username"
+          required
+          placeholder="98765 43210"
+          ref={numberRef}
+          className="h-14 rounded-xl px-4 text-lg md:text-lg"
+        />
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="password" className="text-base">
+          Password
+        </Label>
+        <PasswordInput
+          id="password"
+          name="password"
+          autoComplete="current-password"
+          required
+          large
+          className="h-14 rounded-xl px-4 text-lg md:text-lg"
+        />
+      </div>
+
+      <div className="min-h-12" aria-live="polite">
+        {state?.error && (
+          <p className="rounded-xl bg-destructive/10 px-4 py-3 text-base font-medium text-destructive" role="alert">
+            {state.error}
+          </p>
+        )}
+      </div>
+
+      <Button type="submit" className="h-14 w-full rounded-xl text-lg font-semibold" disabled={pending}>
+        {pending ? "Ruko…" : "Login karo"}
+      </Button>
+
+      <p className="text-center text-base text-muted-foreground">Password bhool gaye? Apne manager se baat karo.</p>
     </form>
   );
 }

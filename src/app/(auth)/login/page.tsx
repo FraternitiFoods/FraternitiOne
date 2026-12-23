@@ -1,9 +1,25 @@
+import { headers } from "next/headers";
+import { isTrackerAppUserAgent } from "@/lib/tracker-app";
 import { LoginForm } from "./login-form";
 
 export default async function LoginPage(props: PageProps<"/login">) {
   const searchParams = await props.searchParams;
   const nextParam = searchParams.next;
   const next = typeof nextParam === "string" ? nextParam : undefined;
+
+  // The supervisor Android app gets the plain mobile + password screen. `?simple=1` shows it in any browser (for testing).
+  const simple = searchParams.simple === "1" || isTrackerAppUserAgent((await headers()).get("user-agent"));
+  if (simple) {
+    return (
+      <div className="flex min-h-dvh flex-col justify-center bg-background px-6 py-8">
+        <div className="mx-auto w-full max-w-sm space-y-8">
+          <div className="text-3xl font-bold tracking-tight">Fraterniti</div>
+          <h1 className="text-2xl font-semibold">Login</h1>
+          <LoginForm next={next} simple />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen">
