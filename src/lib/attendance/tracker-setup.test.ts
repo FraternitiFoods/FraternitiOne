@@ -1,13 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { autostartHelp, isOutdated, isStepDone, needsAutostartStep, nextStep, SETUP_ORDER, trackerHealthLine } from "./tracker-setup";
 
-const none = { location: false, gpsOn: false, notifications: false, batteryUnrestricted: false };
-const all = { location: true, gpsOn: true, notifications: true, batteryUnrestricted: true };
+const none = { location: false, gpsOn: false, notifications: false, batteryUnrestricted: false, background: false };
+const all = { location: true, gpsOn: true, notifications: true, batteryUnrestricted: true, background: true };
 
 describe("setup order", () => {
-  it("asks location first, battery last", () => {
+  it("asks location first, \"allow all the time\" last (it has no popup, only a Settings screen)", () => {
     expect(SETUP_ORDER[0]).toBe("location");
-    expect(SETUP_ORDER[SETUP_ORDER.length - 1]).toBe("battery");
+    expect(SETUP_ORDER[SETUP_ORDER.length - 1]).toBe("background");
+    expect(SETUP_ORDER.indexOf("battery")).toBeLessThan(SETUP_ORDER.indexOf("background"));
+  });
+  it("asks for background only when the other four are done", () => {
+    expect(nextStep({ ...all, background: false })).toBe("background");
+    expect(nextStep({ ...all, background: false, batteryUnrestricted: false })).toBe("battery");
+    expect(isStepDone("background", { ...all, background: false })).toBe(false);
+    expect(isStepDone("background", all)).toBe(true);
   });
   it("returns the first step that is not done", () => {
     expect(nextStep(none)).toBe("location");

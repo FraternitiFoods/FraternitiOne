@@ -20,6 +20,16 @@ const AUTOSTART_KEY = "fo_trk_autostart";
 /** Status refresh while everything is set up (the banner only needs a rough picture); faster only while setup is incomplete. */
 const IDLE_REFRESH_MS = 15_000;
 const SETUP_REFRESH_MS = 3_000;
+/** How long the big "choose this on the next screen" hint stays before the phone's own Settings screen opens by itself. */
+const HINT_MS = 3_000;
+/** Steps that have no popup: the phone's Settings screen opens, in English, so the supervisor first gets a plain-language hint. */
+const SETTINGS_SCREEN_STEPS: SetupStepKey[] = ["background"];
+
+type HintKey = "background" | "autostart";
+const HINT_TEXT: Record<HintKey, { hi: string; en: string }> = {
+  background: { hi: "Agli screen me \"Allow all the time\" chuno", en: "On the next screen choose \"Allow all the time\"" },
+  autostart: { hi: "Agli screen me Fraterniti Tracker ko ON karo", en: "On the next screen turn Fraterniti Tracker ON" },
+};
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -43,6 +53,7 @@ const STEP_LABEL: Record<SetupStepKey, { label: string; hint: string }> = {
   gps: { label: "Phone ka Location (GPS) ON", hint: "Turn on device location" },
   notifications: { label: "Notification allow", hint: "Allow notifications" },
   battery: { label: "Background mein chalne do", hint: "Allow running in background" },
+  background: { label: "Hamesha location allow karo", hint: "Allow all the time" },
 };
 
 function requestStep(step: SetupStepKey): Promise<unknown> {
@@ -55,6 +66,8 @@ function requestStep(step: SetupStepKey): Promise<unknown> {
       return nativeTracker.requestNotifications();
     case "battery":
       return nativeTracker.requestBattery();
+    case "background":
+      return nativeTracker.requestBackground();
   }
 }
 
@@ -64,7 +77,8 @@ function requestStep(step: SetupStepKey): Promise<unknown> {
  * still not done after they came back, or when no popup ever took focus away within 8 s, so the screen never hangs.
  */
 async function waitForStep(step: SetupStepKey): Promise<boolean> {
-  const answered = step === "location" || step === "notifications";
+  // For "background" the request call itself only returns once the supervisor is back from the Settings screen, so it counts as answered.
+  const answered = step === "location" || step === "notifications" || step === "background";
   const startedAt = Date.now();
   const deadline = startedAt + (answered ? 3_000 : 90_000);
   let left = false;
@@ -122,10 +136,13 @@ export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
   const [autostartDone, setAutostartDone] = useState(() => readFlag(AUTOSTART_KEY));
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState<SetupStepKey | null>(null);
-  const [tipHidden, setTipHidden] = useState(false);
+  const [hint, setHint] = useState<HintKey | null>(null);
   const lastSig = useRef("");
   const chainRunning = useRef(false);
   const autoStarted = useRef(false);
+  const autostartOpened = useRef(false);
+  const [autostartAsked, setAutostartAsked] = useState(false);
+  const autostartNeededRef = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -142,15 +159,19 @@ export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
     }
   }, []);
 
-  const coreReady = !!perms && perms.location && perms.gpsOn && perms.notifications && perms.batteryUnrestricted;
+  const coreReady = !!perms && perms.location && perms.gpsOn && perms.notifications && perms.batteryUnrestricted && perms.background;
   const autostartNeeded = !!info && needsAutostartStep(info.manufacturer);
+  useEffect(() => {
+    autostartNeededRef.current = autostartNeeded;
+  }, [autostartNeeded]);
   const ready = coreReady && (!autostartNeeded || autostartDone);
 
   // Status polling: slow once everything is set up, only while the page is showing, instant refresh when the supervisor returns from a settings page.
   useEffect(() => {
     if (!tracked || !apk || !consent) return;
     const first = setTimeout(() => void refresh(), 0);
-    const t = setInterval(() => document.visibilityState === "visible" && void refresh(), ready ? IDLE_REFRESH_MS : SETUP_REFRESH_MS);
+    // While the popups chain runs it already reads the permissions itself, so the timer skips those ticks (less bridge traffic, no double renders).
+    const t = setInterval(() => document.visibilityState === "visible" && !chainRunning.current && void refresh(), ready ? IDLE_REFRESH_MS : SETUP_REFRESH_MS);
     const onVisible = () => document.visibilityState === "visible" && void refresh();
     document.addEventListener("visibilitychange", onVisible);
     return () => {
@@ -186,6 +207,13 @@ export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
     onReady(!tracked ? true : apk === null ? false : apk ? consent && ready : false);
   }, [tracked, apk, consent, ready, onReady]);
 
+  /** Shows the big hint for a moment, then lets the caller open the Settings screen. */
+  const showHint = useCallback(async (key: HintKey) => {
+    setHint(key);
+    await sleep(HINT_MS);
+    setHint(null);
+  }, []);
+
   // The popups, one after another. Stops at the first "no" and leaves the manual card with a retry button.
   const runChain = useCallback(async () => {
     if (chainRunning.current) return;
@@ -193,14 +221,26 @@ export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
     setBusy(true);
     setBlocked(null);
     try {
-      for (let i = 0; i < 8; i++) {
+      let finished = false;
+      for (let i = 0; i < 10; i++) {
         const step = nextStep(await nativeTracker.permissions());
-        if (!step) break;
+        if (!step) {
+          finished = true;
+          break;
+        }
+        if (SETTINGS_SCREEN_STEPS.includes(step)) await showHint(step as HintKey);
         await requestStep(step);
         if (!(await waitForStep(step))) {
           setBlocked(step);
           break;
         }
+      }
+      // Phone brands with their own battery killer: after the normal steps their Autostart screen opens once by itself.
+      if (finished && autostartNeededRef.current && !readFlag(AUTOSTART_KEY) && !autostartOpened.current) {
+        autostartOpened.current = true;
+        setAutostartAsked(true);
+        await showHint("autostart");
+        await nativeTracker.openAutostart().catch(() => nativeTracker.openAppSettings().catch(() => undefined));
       }
     } catch (e) {
       console.error("[tracking] setup failed", e);
@@ -209,10 +249,26 @@ export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
       setBusy(false);
       void refresh();
     }
+  }, [refresh, showHint]);
+
+  /** Retry for "Allow all the time": ask again, and when Android answers at once without showing anything (it does that after a "no"), open the app's own settings. */
+  const retryBackground = useCallback(async () => {
+    const t0 = Date.now();
+    try {
+      await nativeTracker.requestBackground();
+    } catch {
+      /* fall through to the settings page below */
+    }
+    try {
+      if (Date.now() - t0 < 1_500 && !(await nativeTracker.permissions()).background) await nativeTracker.openAppSettings();
+    } catch {
+      /* the next refresh shows the real state */
+    }
+    void refresh();
   }, [refresh]);
 
   // First open after consent: start the chain by itself, once per screen open (no Start button).
-  const needsChain = tracked && !!apk && consent && !!perms && !coreReady;
+  const needsChain = tracked && !!apk && consent && !!perms && (!coreReady || (autostartNeeded && !autostartDone && !autostartAsked));
   useEffect(() => {
     if (!needsChain || autoStarted.current) return;
     autoStarted.current = true;
@@ -290,7 +346,7 @@ export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
   );
 
   if (!coreReady) {
-    const steps = (["location", "gps", "notifications", "battery"] as const).map((key) => ({ key, done: isStepDone(key, perms), ...STEP_LABEL[key] }));
+    const steps = (["location", "gps", "notifications", "battery", "background"] as const).map((key) => ({ key, done: isStepDone(key, perms), ...STEP_LABEL[key] }));
     const next = steps.find((s) => !s.done);
     return (
       <>
@@ -308,7 +364,24 @@ export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
               </li>
             ))}
           </ul>
-          {!busy && next && (
+          {hint && (
+            <div className="mt-4 rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-amber-950" role="alert">
+              <div className="text-xl font-bold">{HINT_TEXT[hint].hi}</div>
+              <div className="mt-1 text-sm">{HINT_TEXT[hint].en}</div>
+            </div>
+          )}
+          {!busy && !hint && blocked === "background" && (
+            <div className="mt-4 space-y-3 rounded-2xl border-2 border-red-500 bg-red-50 p-4 text-red-950" role="alert">
+              <div className="text-xl font-bold">Check In ke liye ye zaroori hai</div>
+              <div className="text-base">Settings me &quot;Allow all the time&quot; chuno. &quot;Only while using the app&quot; ya &quot;Don&apos;t allow&quot; nahi.</div>
+              <div className="text-xs">Choose &quot;Allow all the time&quot; in Settings. It is required to check in.</div>
+              <button type="button" onClick={() => void retryBackground()} className="min-h-14 w-full rounded-2xl bg-red-700 px-4 text-lg font-semibold text-white">
+                Dobara Settings kholo
+                <span className="block text-xs font-normal">Open Settings again</span>
+              </button>
+            </div>
+          )}
+          {!busy && !hint && next && blocked !== "background" && (
             <div className="mt-4 space-y-2">
               <button type="button" onClick={() => void runChain()} className="min-h-14 w-full rounded-2xl bg-sky-700 px-4 text-lg font-semibold text-white">
                 {blocked ? "Dobara try karo" : next.label}
@@ -336,6 +409,12 @@ export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
           <div className="text-lg font-semibold">Ek step aur: Autostart</div>
           <p className="mt-1 text-sm">Is phone ka apna battery manager app ko band kar deta hai. Neeche wali setting ek baar ON karo, tabhi tracking chalti rahegi.</p>
           <p className="mt-1 text-xs text-sky-900/80">This phone&apos;s own battery manager stops apps in the background. Turn this ON once or tracking will stop.</p>
+          {hint && (
+            <div className="mt-3 rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-amber-950" role="alert">
+              <div className="text-xl font-bold">{HINT_TEXT[hint].hi}</div>
+              <div className="mt-1 text-sm">{HINT_TEXT[hint].en}</div>
+            </div>
+          )}
           <p className="mt-3 rounded-xl bg-white/70 p-3 text-sm">{help.hi}</p>
           <p className="mt-1 text-xs text-sky-900/80">{help.en}</p>
           <div className="mt-4 space-y-2">
@@ -360,25 +439,9 @@ export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
     );
   }
 
-  const bgTip = !perms.background && !tipHidden && (
-    <div className="rounded-2xl border bg-card p-3 text-sm">
-      <div className="font-medium">Recommended: &quot;Allow all the time&quot;</div>
-      <div className="text-xs text-muted-foreground">Phone restart ya app band hone ke baad tracking apne aap wapas chalu hoti hai. Settings &gt; Permissions &gt; Location &gt; Allow all the time.</div>
-      <div className="mt-2 flex gap-2">
-        <button type="button" onClick={() => void nativeTracker.requestBackground().catch(() => undefined).finally(() => void refresh())} className="h-9 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground">Open</button>
-        <button type="button" onClick={() => setTipHidden(true)} className="h-9 rounded-lg border px-3 text-xs">
-          Not now
-        </button>
-      </div>
-    </div>
-  );
-
   if (!checkedIn) {
     return (
-      <>
-        {updateBanner}
-        {bgTip}
-      </>
+      <>{updateBanner}</>
     );
   }
   const on = !!status?.enabled;
@@ -398,7 +461,6 @@ export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
         {on && status?.lastError && <div className="mt-1 text-xs opacity-80">Last error: {status.lastError}</div>}
         {!on && <div className="text-xs">If this stays, check that Location (GPS) and internet are ON.</div>}
       </div>
-      {bgTip}
     </>
   );
 }

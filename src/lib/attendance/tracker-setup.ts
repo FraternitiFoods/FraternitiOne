@@ -4,11 +4,14 @@
  * supervisor only taps Allow. These helpers decide the order, who needs the extra brand step, and whether the app is outdated.
  */
 
-export type SetupPerms = { location: boolean; gpsOn: boolean; notifications: boolean; batteryUnrestricted: boolean };
-export type SetupStepKey = "location" | "gps" | "notifications" | "battery";
+export type SetupPerms = { location: boolean; gpsOn: boolean; notifications: boolean; batteryUnrestricted: boolean; background: boolean };
+export type SetupStepKey = "location" | "gps" | "notifications" | "battery" | "background";
 
-/** The popups in the order they are asked. Location first: GPS-on and notification popups make no sense without it. */
-export const SETUP_ORDER: SetupStepKey[] = ["location", "gps", "notifications", "battery"];
+/**
+ * The steps in the order they are asked. Location first: GPS-on and notification popups make no sense without it.
+ * "Allow all the time" is last: Android has no popup for it, it opens the phone's own Settings screen, so it comes after the real popups.
+ */
+export const SETUP_ORDER: SetupStepKey[] = ["location", "gps", "notifications", "battery", "background"];
 
 export function isStepDone(step: SetupStepKey, p: SetupPerms): boolean {
   switch (step) {
@@ -20,10 +23,12 @@ export function isStepDone(step: SetupStepKey, p: SetupPerms): boolean {
       return p.notifications;
     case "battery":
       return p.batteryUnrestricted;
+    case "background":
+      return p.background;
   }
 }
 
-/** First step that is not done yet, or null when all four are. */
+/** First step that is not done yet, or null when all are done. */
 export function nextStep(p: SetupPerms, skip: SetupStepKey[] = []): SetupStepKey | null {
   return SETUP_ORDER.find((s) => !isStepDone(s, p) && !skip.includes(s)) ?? null;
 }
