@@ -2,10 +2,12 @@
 
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { MAX_PDF_BYTES, buildOfferEmail, pickFrom, resolveRecipients } from "@/lib/offer-letter/email";
 import { rowToLetterData } from "@/lib/offer-letter/data";
+import { offerSheetConfigured, offerSheetRow, pushOfferLettersToSheet } from "@/lib/offer-letter/sheet-sync";
 import { requireOfferLetterActor } from "@/lib/offer-letter/access";
 import { REPORTING_OPTIONS } from "@/lib/offer-letter/format";
 import { isoToDate } from "@/lib/offer-letter/dates";
@@ -25,6 +27,19 @@ const inputSchema = z.object({
   footerAddress: z.string().max(1000),
   reportingTo: z.array(z.enum(REPORTING_OPTIONS)).max(REPORTING_OPTIONS.length),
 });
+
+/** Copies the saved letter to the Google Sheet after the response. Never blocks or fails the save/send. */
+function syncToSheet(id: string) {
+  if (!offerSheetConfigured()) return;
+  after(async () => {
+    try {
+      const row = await db.offerLetter.findUnique({ where: { id } });
+      if (row) await pushOfferLettersToSheet([offerSheetRow({ ...row, data: rowToLetterData(row) })]);
+    } catch (e) {
+      console.error("[offer-letter] sheet sync failed", id, e instanceof Error ? e.message : e);
+    }
+  });
+}
 
 export type SaveResult = { ok: true; id: string } | { ok: false; message: string };
 
@@ -62,6 +77,7 @@ export async function saveOfferLetter(id: string | null, input: OfferLetterFormS
       if (!existing) return { ok: false, message: "This letter no longer exists. Please start a new one." };
       await db.offerLetter.update({ where: { id }, data });
       revalidatePath("/offer-letter");
+      syncToSheet(id);
       return { ok: true, id };
     }
     const created = await db.offerLetter.create({
@@ -69,6 +85,7 @@ export async function saveOfferLetter(id: string | null, input: OfferLetterFormS
       select: { id: true },
     });
     revalidatePath("/offer-letter");
+    syncToSheet(created.id);
     return { ok: true, id: created.id };
   } catch {
     return { ok: false, message: "The letter could not be saved. Please try again." };
@@ -122,5 +139,6 @@ export async function sendOfferLetterEmail(input: { id: string; to: string; extr
   } catch {
     // The mail is already out; only the "Sent" note failed to save.
   }
+  syncToSheet(row.id);
   return { ok: true, sentTo };
 }
