@@ -9,6 +9,6 @@ const LiveMapView = dynamic(() => import("./live-map-view").then((m) => m.LiveMa
   loading: () => <div className="h-[60vh] rounded-xl border bg-muted/40" />,
 });
 
-export function LiveMap({ initialRows, enabled }: { initialRows: LiveRow[]; enabled: boolean }) {
-  return <LiveMapView initialRows={initialRows} enabled={enabled} />;
+export function LiveMap(props: { initialRows: LiveRow[]; enabled: boolean; includeTest: boolean }) {
+  return <LiveMapView {...props} />;
 }

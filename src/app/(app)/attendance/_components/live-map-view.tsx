@@ -9,7 +9,7 @@ const POLL_MS = 20_000;
 const COLOR: Record<LiveRow["status"], string> = { ON_SITE: "#059669", AWAY: "#d97706", SIGNAL_LOST: "#dc2626", NO_DATA: "#6b7280" };
 const LABEL: Record<LiveRow["status"], string> = { ON_SITE: "On site", AWAY: "Away from site", SIGNAL_LOST: "Signal lost", NO_DATA: "Waiting for location" };
 
-export function LiveMapView({ initialRows, enabled }: { initialRows: LiveRow[]; enabled: boolean }) {
+export function LiveMapView({ initialRows, enabled, includeTest }: { initialRows: LiveRow[]; enabled: boolean; includeTest: boolean }) {
   const [rows, setRows] = useState(initialRows);
   const [paused, setPaused] = useState(false);
   const [updated, setUpdated] = useState(() => new Date());
@@ -23,7 +23,7 @@ export function LiveMapView({ initialRows, enabled }: { initialRows: LiveRow[]; 
 
   const refresh = useCallback(async () => {
     try {
-      const r = await fetch("/api/attendance/live", { cache: "no-store" });
+      const r = await fetch(`/api/attendance/live${includeTest ? "?test=1" : ""}`, { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
       const body = (await r.json()) as { rows: LiveRow[] };
       setRows(body.rows);
@@ -32,7 +32,7 @@ export function LiveMapView({ initialRows, enabled }: { initialRows: LiveRow[]; 
     } catch {
       setError("Could not refresh. Retrying...");
     }
-  }, []);
+  }, [includeTest]);
 
   useEffect(() => {
     if (paused) return;

@@ -3,8 +3,9 @@ import { db } from "@/lib/db";
 import { getDaysFor } from "@/lib/attendance/admin-data";
 import { EVENT_FLAGS, istDateKey } from "@/lib/attendance/rules";
 import { DayTable } from "./day-table";
+import { ShowTest } from "./show-test";
 
-type Params = { date?: string; site?: string; flag?: string };
+type Params = { date?: string; site?: string; flag?: string; test?: string };
 
 /** Admin home: one day at a glance (cards, filters, table). Everything is computed on read. */
 export async function AdminToday({ params }: { params: Params }) {
@@ -12,9 +13,10 @@ export async function AdminToday({ params }: { params: Params }) {
   const dateKey = params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : todayKey;
   const siteId = params.site || undefined;
   const flag = params.flag || undefined;
+  const includeTest = params.test === "1";
 
   const [{ rows: all, notYet }, sites, totalSites, withGeo] = await Promise.all([
-    getDaysFor(dateKey, siteId),
+    getDaysFor(dateKey, siteId, { includeTest }),
     db.site.findMany({ where: { isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     db.site.count({ where: { isActive: true } }),
     db.attSiteGeo.count({ where: { site: { isActive: true } } }),
@@ -37,6 +39,7 @@ export async function AdminToday({ params }: { params: Params }) {
       )}
 
       <form className="flex flex-wrap items-end gap-2" method="get">
+        {includeTest && <input type="hidden" name="test" value="1" />}
         <label className="text-xs text-muted-foreground">Date<input type="date" name="date" defaultValue={dateKey} max={todayKey} className="mt-0.5 block h-9 rounded-lg border bg-background px-2 text-sm" /></label>
         <label className="text-xs text-muted-foreground">Site
           <select name="site" defaultValue={siteId ?? ""} className="mt-0.5 block h-9 rounded-lg border bg-background px-2 text-sm">
@@ -51,6 +54,7 @@ export async function AdminToday({ params }: { params: Params }) {
           </select>
         </label>
         <button type="submit" className="h-9 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground">Show</button>
+        <ShowTest path="/attendance" params={params} on={includeTest} />
       </form>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">

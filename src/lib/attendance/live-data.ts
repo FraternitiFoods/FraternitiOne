@@ -7,11 +7,11 @@ import { getAttendanceSettings } from "./settings";
 import { ago, MAX_TRACKING_HOURS, trackerNote, trackingStatus } from "./tracking";
 
 /** Everyone who is checked in with tracking right now, with their last known point. Read-only, computed per request. */
-export async function getLiveRows(now: Date = new Date()): Promise<LiveRow[]> {
+export async function getLiveRows(opts: { includeTest?: boolean } = {}, now: Date = new Date()): Promise<LiveRow[]> {
   const settings = await getAttendanceSettings();
   if (!settings.liveTrackingEnabled) return [];
   const days = await db.attDay.findMany({
-    where: { status: "OPEN", checkOutAt: null, checkInAt: { gte: new Date(now.getTime() - MAX_TRACKING_HOURS * 3_600_000) }, trackingTokenHash: { not: null } },
+    where: { status: "OPEN", checkOutAt: null, checkInAt: { gte: new Date(now.getTime() - MAX_TRACKING_HOURS * 3_600_000) }, trackingTokenHash: { not: null }, ...(opts.includeTest ? {} : { user: { isTestSupervisor: false } }) },
     select: {
       id: true, userId: true, siteId: true, checkInAt: true, lastLat: true, lastLng: true, lastDistanceM: true, lastAccuracyM: true, lastPingAt: true, fakeGpsSeen: true, trackerFixAt: true, trackerDiag: true, trackerDiagAt: true, trackerAppVersion: true,
       user: { select: { name: true, username: true } }, site: { select: { name: true } },

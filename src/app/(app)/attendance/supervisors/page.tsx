@@ -9,7 +9,7 @@ export default async function AttendanceSupervisorsPage() {
     db.site.findMany({ where: { isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     db.user.findMany({
       where: { role: "SITE_SUPERVISOR" },
-      select: { id: true, name: true, username: true, isActive: true, deviceBoundAt: true, attSites: { select: { siteId: true } } },
+      select: { id: true, name: true, username: true, isActive: true, isTestSupervisor: true, deviceBoundAt: true, attSites: { select: { siteId: true } } },
       orderBy: { name: "asc" },
     }),
   ]);
@@ -27,6 +27,7 @@ export default async function AttendanceSupervisorsPage() {
               name={s.name}
               mobile={s.username ?? ""}
               isActive={s.isActive}
+              isTest={s.isTestSupervisor}
               phoneBound={!!s.deviceBoundAt}
               siteIds={s.attSites.map((x) => x.siteId)}
               sites={sites}

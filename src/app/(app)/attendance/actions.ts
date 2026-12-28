@@ -10,7 +10,10 @@ import { requireUser } from "@/lib/auth";
 import { canUseAttendance, requireAttendanceAdminActor } from "@/lib/attendance/access";
 import { parseGeoInput, parseManualGeoInput, parseSettingsInput, parseSupervisorInput } from "@/lib/attendance/input";
 import { resolveMapsLink } from "@/lib/attendance/maps-link";
-import { sendDailySummary } from "@/lib/attendance/daily-summary";
+import { sendTestAccountsReport } from "@/lib/attendance/accounts-report";
+import { sendTestSummary } from "@/lib/attendance/daily-summary";
+import { sendTestReminders } from "@/lib/attendance/reminders";
+import { istDateKey } from "@/lib/attendance/rules";
 import { supervisorPlaceholderEmail } from "@/lib/attendance/mobile";
 import { deleteAttendancePhoto } from "@/lib/attendance/photo-storage";
 
@@ -113,16 +116,18 @@ export async function saveAttendanceSettings(raw: unknown): Promise<ActionResult
   });
 }
 
-/** Settings "Test email": sends yesterday's summary now to the SAVED recipient list (does not touch the once-a-day guard). */
-export async function sendAttendanceTestSummary(): Promise<ActionResult> {
+/** Settings "Send test to me": only ever mails the logged-in Admin, never the saved lists or a supervisor. Records nothing. */
+export async function sendAttendanceTestMail(kind: "SUMMARY" | "REMINDERS" | "ACCOUNTS"): Promise<ActionResult> {
   return guarded(async () => {
-    await requireAttendanceAdminActor();
+    const admin = await requireAttendanceAdminActor();
     try {
-      const r = await sendDailySummary(new Date(), { force: true });
-      if (r.status === "skipped") return fail("Add an email address and press Save settings first, then test.");
+      if (kind === "SUMMARY") await sendTestSummary(admin.email, istDateKey(new Date()));
+      else if (kind === "REMINDERS") await sendTestReminders(admin.email, admin.name);
+      else if (kind === "ACCOUNTS") await sendTestAccountsReport(admin.email);
+      else return fail(GENERIC);
       return { ok: true };
     } catch (e) {
-      console.error("[attendance] test summary email failed", e);
+      console.error("[attendance] test email failed", kind, e);
       return fail("The email could not be sent. Check RESEND_API_KEY / EMAIL_FROM.");
     }
   });
@@ -147,6 +152,7 @@ export async function createSupervisor(raw: unknown): Promise<ActionResult> {
             username: d.mobile,
             passwordHash,
             role: "SITE_SUPERVISOR",
+            isTestSupervisor: d.isTest,
             attSites: { create: d.siteIds.map((siteId) => ({ siteId })) },
           },
         });
@@ -155,7 +161,7 @@ export async function createSupervisor(raw: unknown): Promise<ActionResult> {
           entityType: "User",
           entityId: created.id,
           action: "CREATE",
-          newValue: { name: created.name, mobile: d.mobile, role: created.role, siteIds: d.siteIds },
+          newValue: { name: created.name, mobile: d.mobile, role: created.role, siteIds: d.siteIds, isTest: d.isTest },
           reference: "Created via Attendance > Supervisors",
         });
       });
@@ -170,7 +176,7 @@ export async function createSupervisor(raw: unknown): Promise<ActionResult> {
 
 /** Every supervisor action below only ever touches a SITE_SUPERVISOR row, never another kind of user. */
 async function supervisorOrNull(userId: string) {
-  return db.user.findFirst({ where: { id: userId, role: "SITE_SUPERVISOR" }, select: { id: true, name: true, isActive: true } });
+  return db.user.findFirst({ where: { id: userId, role: "SITE_SUPERVISOR" }, select: { id: true, name: true, isActive: true, isTestSupervisor: true } });
 }
 
 export async function setSupervisorSites(userId: string, siteIds: string[]): Promise<ActionResult> {
@@ -220,6 +226,30 @@ export async function setSupervisorActive(userId: string, active: boolean): Prom
       });
     });
     revalidatePath("/attendance/supervisors");
+    return { ok: true };
+  });
+}
+
+/** Test supervisors work normally in the app but are left out of the Google Sheet, every email and the exports. */
+export async function setSupervisorTest(userId: string, isTest: boolean): Promise<ActionResult> {
+  return guarded(async () => {
+    const admin = await requireAttendanceAdminActor();
+    if (typeof isTest !== "boolean") return fail(GENERIC);
+    const sup = await supervisorOrNull(userId);
+    if (!sup) return fail("Supervisor not found.");
+    await db.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: userId }, data: { isTestSupervisor: isTest } });
+      await writeAuditEvent(tx, {
+        actor: admin,
+        entityType: "User",
+        entityId: userId,
+        action: "UPDATE",
+        oldValue: { isTestSupervisor: sup.isTestSupervisor },
+        newValue: { isTestSupervisor: isTest },
+        reference: "Attendance > Supervisors",
+      });
+    });
+    revalidatePath("/attendance", "layout");
     return { ok: true };
   });
 }

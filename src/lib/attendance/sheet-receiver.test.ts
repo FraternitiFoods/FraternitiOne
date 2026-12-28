@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { TODAY_HEADERS } from "./sheet-sync";
 
 /**
  * Tests the pure helpers of docs/attendance-sheet-receiver.gs (the script pasted into Google Apps Script),
@@ -9,19 +10,42 @@ import { describe, expect, it } from "vitest";
 type Row = string[];
 type Merge = { updates: { index: number; row: Row }[]; appends: Row[]; frozen: number };
 const src = readFileSync(join(process.cwd(), "docs", "attendance-sheet-receiver.gs"), "utf8");
-const gs = new Function(`${src}\nreturn { mergeKeyed_, cleanRows_, shiftDateKey_, archiveWindowStart_, prevMonthKey_, normRow_ };`)() as {
+const gs = new Function(`${src}\nreturn { mergeKeyed_, cleanRows_, shiftDateKey_, archiveWindowStart_, prevMonthKey_, normRow_, shouldTick_, TODAY_HEADERS, ARCHIVE_HEADERS };`)() as {
   mergeKeyed_: (existing: Row[], incoming: Row[], keyCols: number[], canUpdate: (r: Row) => boolean) => Merge;
   cleanRows_: (rows: unknown[], width: number, firstRe: RegExp, maxFirst: string) => Row[];
   shiftDateKey_: (key: string, days: number) => string;
   archiveWindowStart_: (todayKey: string) => string;
   prevMonthKey_: (todayKey: string) => string;
   normRow_: (row: unknown[], width: number) => Row;
+  shouldTick_: (slot: string, lastSlot: string | null) => boolean;
+  TODAY_HEADERS: string[];
+  ARCHIVE_HEADERS: string[];
 };
 
 const TODAY = "2026-12-22";
 const windowStart = gs.archiveWindowStart_(TODAY); // 2026-12-20
 const canUpdate = (r: Row) => r[0] >= windowStart;
 const arch = (date: string, who: string, status = "COMPLETE", site = "Indore"): Row => [date, who, site, status, "09:00", "18:00", "9", "", "", "OK"];
+
+describe("columns", () => {
+  it("are the same in the app and in the script", () => {
+    expect(gs.TODAY_HEADERS).toEqual([...TODAY_HEADERS]);
+    expect(gs.ARCHIVE_HEADERS).toEqual(["Date", ...TODAY_HEADERS]);
+  });
+});
+
+describe("shouldTick_", () => {
+  it("runs once per hour between 6 AM and 11 PM, and again in the next hour or on the next day", () => {
+    expect(gs.shouldTick_("2026-12-29 08", null)).toBe(true);
+    expect(gs.shouldTick_("2026-12-29 08", "2026-12-29 08")).toBe(false);
+    expect(gs.shouldTick_("2026-12-29 09", "2026-12-29 08")).toBe(true);
+    expect(gs.shouldTick_("2026-12-30 08", "2026-12-29 08")).toBe(true);
+    expect(gs.shouldTick_("2026-12-29 06", null)).toBe(true);
+    expect(gs.shouldTick_("2026-12-29 23", null)).toBe(true);
+    expect(gs.shouldTick_("2026-12-29 05", null)).toBe(false);
+    expect(gs.shouldTick_("2026-12-29 00", null)).toBe(false);
+  });
+});
 
 describe("date helpers", () => {
   it("shifts dates across month and year ends", () => {

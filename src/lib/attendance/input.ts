@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { normalizeMobile } from "./mobile";
+import { FIRST_MAIL_HOUR, LAST_MAIL_HOUR } from "./mail-schedule";
 
 /** Pure form-input parsers for the Attendance admin pages (docs/attendance-plan.md sections 3, 10). Messages are plain Hinglish. */
 
@@ -52,6 +53,12 @@ const WindowSchema = z.object({
   end: z.string().regex(HHMM, "Enter the time as HH:MM (for example 13:30)."),
 });
 
+const emailList = z
+  .array(z.string().trim().toLowerCase().pipe(z.email("This email address is not valid.")))
+  .max(10, "At most 10 email addresses.")
+  .transform((list) => [...new Set(list)]);
+const mailHour = z.preprocess(num, z.number().int().min(FIRST_MAIL_HOUR, "Pick a mail time from the list.").max(LAST_MAIL_HOUR, "Pick a mail time from the list."));
+
 const SettingsSchema = z.object({
   shiftStart: z.string().regex(HHMM, "Enter shift start as HH:MM (for example 09:30)."),
   lateAfterMinutes: z.preprocess(num, z.number().int().min(0).max(240)),
@@ -66,10 +73,14 @@ const SettingsSchema = z.object({
   adminCanMark: z.boolean(),
   liveTrackingEnabled: z.boolean().default(false),
   presenceWindows: z.array(WindowSchema).max(4),
-  summaryEmails: z
-    .array(z.string().trim().toLowerCase().pipe(z.email("This email address is not valid.")))
-    .max(10, "At most 10 email addresses.")
-    .transform((list) => [...new Set(list)]),
+  summaryEnabled: z.boolean(),
+  summaryHour: mailHour,
+  summaryEmails: emailList,
+  remindersEnabled: z.boolean(),
+  checkInReminderHour: mailHour,
+  checkOutReminderHour: mailHour,
+  accountsReportEnabled: z.boolean(),
+  accountsEmails: emailList,
 });
 
 export type SettingsInput = z.infer<typeof SettingsSchema>;
@@ -79,6 +90,7 @@ export function parseSettingsInput(raw: unknown): { ok: true; data: SettingsInpu
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input." };
   const d = parsed.data;
   if (d.halfDayMinHours > d.fullDayMinHours) return { ok: false, error: "Half-day hours cannot be more than full-day hours." };
+  if (d.checkInReminderHour >= d.checkOutReminderHour) return { ok: false, error: "The check in reminder must be earlier than the check out reminder." };
   const sorted = [...d.presenceWindows].sort((a, b) => minutes(a.start) - minutes(b.start));
   for (let i = 0; i < sorted.length; i++) {
     if (minutes(sorted[i].start) >= minutes(sorted[i].end)) return { ok: false, error: "A presence window must start before it ends." };
@@ -96,6 +108,7 @@ const SupervisorSchema = z.object({
   }),
   password: z.string().min(8, "Password must be at least 8 characters."),
   siteIds: z.array(z.string().min(1)).min(1, "Pick at least one site."),
+  isTest: z.boolean().default(false),
 });
 
 export type SupervisorInput = z.infer<typeof SupervisorSchema>;

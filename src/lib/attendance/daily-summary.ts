@@ -1,31 +1,37 @@
 import "server-only";
 
 import { db } from "@/lib/db";
-import { sendEmail } from "@/lib/email";
-import { getDaysFor } from "./admin-data";
+import { getAppUrl, sendEmail } from "@/lib/email";
+import { countPendingReview, getDaysFor } from "./admin-data";
 import { buildSummary } from "./daily-summary-text";
-import { dbDateOf, isSunday, istDateKey } from "./rules";
+import { dbDateOf, isSunday } from "./rules";
 import { getAttendanceSettings } from "./settings";
 
-export type SummaryResult = { status: "sent" | "skipped"; reason?: "no-recipients" | "already-sent"; dateKey: string };
+async function summaryFor(dateKey: string) {
+  const [{ rows, notYet }, holiday, pendingReview] = await Promise.all([
+    getDaysFor(dateKey),
+    db.attHoliday.findUnique({ where: { date: dbDateOf(dateKey) }, select: { date: true } }),
+    countPendingReview(),
+  ]);
+  return buildSummary({ dateKey, rows, notYet, offDay: isSunday(dateKey) || !!holiday, pendingReview, reviewUrl: `${getAppUrl()}/attendance/review` });
+}
 
 /**
- * Nightly Admin email about YESTERDAY (the cron runs at 02:00 IST, after forgotten days are closed). A retry of the cron
- * never sends it twice (`lastSummaryFor`). `force` (the Settings "Test email" button) ignores that guard and does not
- * record anything. Throws if Resend fails, so the caller can log it.
+ * Daily owner email about `dateKey`: today from the hourly tick, or yesterday from the 02:00 IST cron when the evening one
+ * was missed. Never sent twice for a day (`lastSummaryFor`). Throws if the email provider fails, so the caller can retry.
  */
-export async function sendDailySummary(now: Date = new Date(), opts: { force?: boolean } = {}): Promise<SummaryResult> {
-  const dateKey = istDateKey(new Date(now.getTime() - 24 * 3_600_000));
+export async function sendDailySummary(dateKey: string): Promise<"sent" | "skipped"> {
   const settings = await getAttendanceSettings();
-  if (settings.summaryEmails.length === 0) return { status: "skipped", reason: "no-recipients", dateKey };
-  if (!opts.force && settings.lastSummaryFor && settings.lastSummaryFor.toISOString().slice(0, 10) === dateKey) {
-    return { status: "skipped", reason: "already-sent", dateKey };
-  }
+  if (!settings.summaryEnabled || settings.summaryEmails.length === 0) return "skipped";
+  if (settings.lastSummaryFor && settings.lastSummaryFor.toISOString().slice(0, 10) >= dateKey) return "skipped";
+  const mail = await summaryFor(dateKey);
+  await sendEmail({ to: settings.summaryEmails, ...mail, idempotencyKey: `att-summary-${dateKey}` });
+  await db.attSetting.update({ where: { id: "default" }, data: { lastSummaryFor: dbDateOf(dateKey) } });
+  return "sent";
+}
 
-  const [{ rows, notYet }, holiday] = await Promise.all([getDaysFor(dateKey), db.attHoliday.findUnique({ where: { date: dbDateOf(dateKey) }, select: { date: true } })]);
-  const summary = buildSummary({ dateKey, rows, notYet, offDay: isSunday(dateKey) || !!holiday });
-  await sendEmail({ to: settings.summaryEmails, subject: summary.subject, text: summary.text, html: summary.html });
-
-  if (!opts.force) await db.attSetting.update({ where: { id: "default" }, data: { lastSummaryFor: dbDateOf(dateKey) } });
-  return { status: "sent", dateKey };
+/** Settings "Send test to me": the real report for `dateKey`, to one address; records nothing. */
+export async function sendTestSummary(to: string, dateKey: string): Promise<void> {
+  const mail = await summaryFor(dateKey);
+  await sendEmail({ to: [to], ...mail, subject: `[Test] ${mail.subject}` });
 }

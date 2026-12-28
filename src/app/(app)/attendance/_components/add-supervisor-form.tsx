@@ -21,7 +21,7 @@ export function AddSupervisorForm({ sites }: { sites: { id: string; name: string
     const fd = new FormData(form);
     setError(null);
     startTransition(async () => {
-      const r = await createSupervisor({ name: fd.get("name"), mobile: fd.get("mobile"), password: fd.get("password"), siteIds });
+      const r = await createSupervisor({ name: fd.get("name"), mobile: fd.get("mobile"), password: fd.get("password"), siteIds, isTest: fd.get("isTest") === "on" });
       if (!r.ok) return setError(r.error);
       toast.success("Supervisor created. Give them the mobile number and password.");
       form.reset();
@@ -66,6 +66,10 @@ export function AddSupervisorForm({ sites }: { sites: { id: string; name: string
           })}
         </div>
       </fieldset>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="isTest" className="size-4" />
+        Test supervisor (never in the Google Sheet, emails or exports)
+      </label>
       {error && (
         <p className="text-sm text-destructive" role="alert">
           {error}

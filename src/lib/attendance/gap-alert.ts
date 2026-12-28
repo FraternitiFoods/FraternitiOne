@@ -19,7 +19,7 @@ export async function sendGapAlerts(now: Date = new Date()): Promise<GapAlertRes
   if (settings.summaryEmails.length === 0) return { status: "skipped", reason: "no-recipients", count: 0 };
 
   const open = await db.attDay.findMany({
-    where: { status: "OPEN", checkOutAt: null, checkInAt: { gte: new Date(now.getTime() - MAX_TRACKING_HOURS * 3_600_000) }, trackingTokenHash: { not: null } },
+    where: { status: "OPEN", checkOutAt: null, checkInAt: { gte: new Date(now.getTime() - MAX_TRACKING_HOURS * 3_600_000) }, trackingTokenHash: { not: null }, user: { isTestSupervisor: false } },
     select: { id: true, checkInAt: true, lastPingAt: true, lastDistanceM: true, gapAlertedAt: true, user: { select: { name: true, username: true } }, site: { select: { name: true } } },
   });
   const due = open.filter((d) => gapAlertDue(d, now, settings.signalGapFlagMinutes));

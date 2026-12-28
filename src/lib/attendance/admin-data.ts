@@ -2,13 +2,20 @@ import "server-only";
 
 import type { AttDay, AttEvent } from "@prisma/client";
 import { db } from "@/lib/db";
-import { dayFlags, dayStrip, monthCell, monthDateKeys, monthTotals, type MonthCode } from "./admin-rules";
+import { dayFlags, dayStrip, monthCell, monthDateKeys, monthTip, monthTotals, type MonthCode } from "./admin-rules";
 import { dbDateOf, EVENT_FLAGS, isSunday, istClock, istDateKey, windowStatuses, type WindowStatus } from "./rules";
+import { clock12, formatHours } from "./format";
 import { ago, trackerNote, trackingStatus, type TrackingStatus } from "./tracking";
 import { windowsOf } from "./settings-shape";
 import { getAttendanceSettings } from "./settings";
 
 /** Read side of the Admin pages. Windows and "missed" are computed here on read, from the current settings. */
+
+/** Test supervisors (and an Admin's own test marks) are left out unless a page asks for them, so reports can never show them by mistake. */
+export type TestOpt = { includeTest?: boolean };
+const REAL_SUPERVISOR = { role: "SITE_SUPERVISOR", isTestSupervisor: false } as const;
+const onlyReal = (o: TestOpt) => (o.includeTest ? {} : { user: REAL_SUPERVISOR });
+const shownName = (u: { name: string; isTestSupervisor: boolean }) => (u.isTestSupervisor ? `${u.name} (test)` : u.name);
 
 export type DayRow = {
   id: string;
@@ -21,6 +28,10 @@ export type DayRow = {
   status: AttDay["status"];
   dayType: AttDay["dayType"];
   hoursWorked: number | null;
+  /** "4:15 PM" / "" and "2h 39 mins" / "": from the day itself, so manual entries (no events) have them too. */
+  inClock: string;
+  outClock: string;
+  workedText: string;
   late: boolean;
   reviewStatus: AttDay["reviewStatus"];
   reviewReason: string | null;
@@ -31,7 +42,7 @@ export type DayRow = {
   tracking: { status: TrackingStatus; distanceM: number | null; lastSeenClock: string | null; ago: string; phoneNote: string | null } | null;
 };
 
-type DayWithRefs = AttDay & { user: { name: string; username: string | null }; site: { name: string }; events: AttEvent[] };
+type DayWithRefs = AttDay & { user: { name: string; username: string | null; isTestSupervisor: boolean }; site: { name: string }; events: AttEvent[] };
 
 type TrackCtx = { enabled: boolean; gapMinutes: number; radiusBySite: Map<string, number> };
 
@@ -43,7 +54,7 @@ function toRow(day: DayWithRefs, windowsJson: unknown, now: Date, track: TrackCt
   return {
     id: day.id,
     userId: day.userId,
-    userName: day.user.name,
+    userName: shownName(day.user),
     mobile: day.user.username ?? "",
     siteId: day.siteId,
     siteName: day.site.name,
@@ -51,6 +62,9 @@ function toRow(day: DayWithRefs, windowsJson: unknown, now: Date, track: TrackCt
     status: day.status,
     dayType: day.dayType,
     hoursWorked: day.hoursWorked,
+    inClock: day.checkInAt ? clock12(day.checkInAt) : "",
+    outClock: day.checkOutAt ? clock12(day.checkOutAt) : "",
+    workedText: day.hoursWorked === null ? "" : formatHours(day.hoursWorked),
     late: day.late,
     reviewStatus: day.reviewStatus,
     reviewReason: day.reviewReason,
@@ -82,28 +96,41 @@ async function trackCtx(settings: { liveTrackingEnabled: boolean; signalGapFlagM
   return { enabled: settings.liveTrackingEnabled, gapMinutes: settings.signalGapFlagMinutes, radiusBySite: new Map(geos.map((g) => [g.siteId, g.radiusM])) };
 }
 
-const include = { user: { select: { name: true, username: true } }, site: { select: { name: true } }, events: true } as const;
+const include = { user: { select: { name: true, username: true, isTestSupervisor: true } }, site: { select: { name: true } }, events: true } as const;
 
-export async function getDaysFor(dateKey: string, siteId?: string): Promise<{ rows: DayRow[]; notYet: { id: string; name: string; sites: string[] }[] }> {
+export async function getDaysFor(dateKey: string, siteId?: string, opts: TestOpt = {}): Promise<{ rows: DayRow[]; notYet: { id: string; name: string; sites: string[] }[] }> {
   const settings = await getAttendanceSettings();
   const now = new Date();
-  const days = await db.attDay.findMany({ where: { date: dbDateOf(dateKey), ...(siteId ? { siteId } : {}) }, include, orderBy: { checkInAt: "asc" } });
+  const days = await db.attDay.findMany({ where: { date: dbDateOf(dateKey), ...(siteId ? { siteId } : {}), ...onlyReal(opts) }, include, orderBy: { checkInAt: "asc" } });
   const track = await trackCtx(settings, days);
   const present = new Set(days.map((d) => d.userId));
   const supervisors = await db.user.findMany({
-    where: { role: "SITE_SUPERVISOR", isActive: true, createdAt: { lt: new Date(dbDateOf(dateKey).getTime() + 24 * 3_600_000 - 330 * 60_000) }, ...(siteId ? { attSites: { some: { siteId } } } : { attSites: { some: {} } }) },
-    select: { id: true, name: true, attSites: { select: { site: { select: { name: true } } } } },
+    where: { ...(opts.includeTest ? { role: "SITE_SUPERVISOR" as const } : REAL_SUPERVISOR), isActive: true, createdAt: { lt: new Date(dbDateOf(dateKey).getTime() + 24 * 3_600_000 - 330 * 60_000) }, ...(siteId ? { attSites: { some: { siteId } } } : { attSites: { some: {} } }) },
+    select: { id: true, name: true, isTestSupervisor: true, attSites: { select: { site: { select: { name: true } } } } },
     orderBy: { name: "asc" },
   });
   return {
     rows: days.map((d) => toRow(d, settings.presenceWindows, now, track)),
-    notYet: supervisors.filter((s) => !present.has(s.id)).map((s) => ({ id: s.id, name: s.name, sites: s.attSites.map((x) => x.site.name) })),
+    notYet: supervisors.filter((s) => !present.has(s.id)).map((s) => ({ id: s.id, name: shownName(s), sites: s.attSites.map((x) => x.site.name) })),
   };
 }
 
-export async function getReviewQueue(limit = 100): Promise<DayRow[]> {
+/** Every day record from `fromKey` to `toKey` (inclusive), oldest first, in one query: for the Google Sheet and the Accounts report. */
+export async function getDaysBetween(fromKey: string, toKey: string): Promise<DayRow[]> {
   const settings = await getAttendanceSettings();
-  const days = await db.attDay.findMany({ where: { reviewStatus: "PENDING" }, include, orderBy: { date: "desc" }, take: limit });
+  const days = await db.attDay.findMany({ where: { date: { gte: dbDateOf(fromKey), lte: dbDateOf(toKey) }, ...onlyReal({}) }, include, orderBy: [{ date: "asc" }, { checkInAt: "asc" }] });
+  const track = await trackCtx(settings, days);
+  const now = new Date();
+  return days.map((d) => toRow(d, settings.presenceWindows, now, track));
+}
+
+export async function countPendingReview(): Promise<number> {
+  return db.attDay.count({ where: { reviewStatus: "PENDING", ...onlyReal({}) } });
+}
+
+export async function getReviewQueue(limit = 100, opts: TestOpt = {}): Promise<DayRow[]> {
+  const settings = await getAttendanceSettings();
+  const days = await db.attDay.findMany({ where: { reviewStatus: "PENDING", ...onlyReal(opts) }, include, orderBy: { date: "desc" }, take: limit });
   const now = new Date();
   const track = await trackCtx(settings, days);
   return days.map((d) => toRow(d, settings.presenceWindows, now, track));
@@ -112,19 +139,20 @@ export async function getReviewQueue(limit = 100): Promise<DayRow[]> {
 export type MonthGrid = {
   month: string;
   dateKeys: string[];
-  rows: { userId: string; name: string; sites: string; codes: MonthCode[]; totals: ReturnType<typeof monthTotals> }[];
+  /** `tips[i]` = hover text of day i ("" = nothing to say), see monthTip. */
+  rows: { userId: string; name: string; sites: string; codes: MonthCode[]; tips: string[]; totals: ReturnType<typeof monthTotals> }[];
 };
 
-export async function getMonthGrid(month: string, todayKey: string, siteId?: string): Promise<MonthGrid> {
+export async function getMonthGrid(month: string, todayKey: string, siteId?: string, opts: TestOpt = {}): Promise<MonthGrid> {
   const dateKeys = monthDateKeys(month);
   const from = dbDateOf(dateKeys[0]);
   const to = dbDateOf(dateKeys[dateKeys.length - 1]);
   const [days, holidays, supervisors] = await Promise.all([
-    db.attDay.findMany({ where: { date: { gte: from, lte: to }, ...(siteId ? { siteId } : {}) }, select: { userId: true, date: true, status: true, dayType: true, late: true, reviewStatus: true } }),
+    db.attDay.findMany({ where: { date: { gte: from, lte: to }, ...(siteId ? { siteId } : {}) }, select: { userId: true, date: true, status: true, dayType: true, late: true, reviewStatus: true, checkInAt: true, checkOutAt: true, hoursWorked: true } }),
     db.attHoliday.findMany({ where: { date: { gte: from, lte: to } }, select: { date: true } }),
     db.user.findMany({
-      where: { role: "SITE_SUPERVISOR", ...(siteId ? { attSites: { some: { siteId } } } : {}), OR: [{ isActive: true }, { attDays: { some: { date: { gte: from, lte: to } } } }] },
-      select: { id: true, name: true, createdAt: true, attSites: { select: { site: { select: { name: true } } } } },
+      where: { ...(opts.includeTest ? { role: "SITE_SUPERVISOR" as const } : REAL_SUPERVISOR), ...(siteId ? { attSites: { some: { siteId } } } : {}), OR: [{ isActive: true }, { attDays: { some: { date: { gte: from, lte: to } } } }] },
+      select: { id: true, name: true, isTestSupervisor: true, createdAt: true, attSites: { select: { site: { select: { name: true } } } } },
       orderBy: { name: "asc" },
     }),
   ]);
@@ -141,7 +169,8 @@ export async function getMonthGrid(month: string, todayKey: string, siteId?: str
     rows: supervisors.map((s) => {
       const mine = byUser.get(s.id);
       const codes = dateKeys.map((k) => monthCell({ day: mine?.get(k) ?? null, dateKey: k, todayKey, off: isSunday(k) || off.has(k), joinedKey: istDateKey(s.createdAt) }));
-      return { userId: s.id, name: s.name, sites: s.attSites.map((x) => x.site.name).join(", "), codes, totals: monthTotals(codes) };
+      const tips = dateKeys.map((k) => monthTip(mine?.get(k) ?? null));
+      return { userId: s.id, name: shownName(s), sites: s.attSites.map((x) => x.site.name).join(", "), codes, tips, totals: monthTotals(codes) };
     }),
   };
 }

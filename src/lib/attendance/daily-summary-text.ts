@@ -1,48 +1,48 @@
-/** Pure text builder for the nightly Admin summary email. No DB, no server-only, so it is unit-tested. */
+import { dayNotes, dayStatus, escapeHtml, htmlTable, niceDate, type DayTextInput } from "./format";
 
-export type SummaryRow = { userName: string; siteName: string; late: boolean; flags: readonly string[] };
+/** Pure text builder for the daily owner email. Simple English on purpose. No DB, no server-only, so it is unit-tested. */
+
+export type SummaryRow = DayTextInput & { userName: string; siteName: string; inClock: string; outClock: string; workedText: string };
 export type SummaryNotYet = { name: string; sites: readonly string[] };
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-/** "2026-12-16" -> "16 Dec 2026". */
-function niceDate(key: string): string {
-  const d = new Date(`${key}T00:00:00.000Z`);
-  return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
-}
-
-export function buildSummary(params: { dateKey: string; rows: readonly SummaryRow[]; notYet: readonly SummaryNotYet[]; offDay: boolean }): { subject: string; text: string; html: string } {
-  const { dateKey, rows, notYet, offDay } = params;
-  const flagged = rows.filter((r) => r.flags.length > 0);
-  const late = rows.filter((r) => r.late).length;
-  const missing = offDay ? [] : notYet;
-  const allClear = flagged.length === 0 && missing.length === 0;
+export function buildSummary(params: { dateKey: string; rows: readonly SummaryRow[]; notYet: readonly SummaryNotYet[]; offDay: boolean; pendingReview: number; reviewUrl: string }): { subject: string; text: string; html: string } {
+  const { dateKey, rows, offDay, pendingReview, reviewUrl } = params;
+  const missing = offDay ? [] : params.notYet;
   const when = niceDate(dateKey);
+  const stillIn = rows.filter((r) => r.status === "OPEN").length;
+  const late = rows.filter((r) => r.late).length;
 
-  const subject = allClear
-    ? `Attendance ${when}: all clear (${rows.length} checked in)`
-    : `Attendance ${when}: ${missing.length} not checked in, ${flagged.length} flagged`;
+  const subject = `Site attendance ${when}: ${rows.length} came${offDay ? " (Sunday/holiday)" : `, ${missing.length} did not come`}`;
+  const counts = [`${rows.length} came`, ...(offDay ? [] : [`${missing.length} did not come`]), `${late} came late`, `${stillIn} not checked out yet`].join(", ") + ".";
+  const offNote = offDay ? "Today was a Sunday or holiday, so nobody is counted as absent." : "";
 
-  const counts = `Checked in: ${rows.length} | Not checked in: ${missing.length} | Late: ${late} | Flagged: ${flagged.length}`;
+  const outText = (r: SummaryRow) => r.outClock || (r.status === "OPEN" ? "Not yet" : "Did not check out");
+  const noteText = (r: SummaryRow) => {
+    const status = dayStatus(r);
+    return [status === "Needs checking" || status === "Rejected" ? status : "", dayNotes(r)].filter(Boolean).join(": ");
+  };
   const missingLines = missing.map((m) => `${m.name}${m.sites.length ? ` (${m.sites.join(", ")})` : ""}`);
-  const flaggedLines = flagged.map((r) => `${r.userName} (${r.siteName}): ${r.flags.join(", ")}`);
-  const offNote = offDay ? "Sunday/holiday: not-checked-in list skipped." : "";
+  const reviewLine = pendingReview > 0 ? `${pendingReview} ${pendingReview === 1 ? "day is" : "days are"} waiting for your review` : "";
 
-  const textParts = [`Attendance summary for ${when}`, "", counts];
-  if (offNote) textParts.push(offNote);
-  if (allClear) textParts.push("", "All clear. No flags and everyone checked in.");
-  if (missingLines.length) textParts.push("", "Not checked in:", ...missingLines.map((l) => `- ${l}`));
-  if (flaggedLines.length) textParts.push("", "Flagged:", ...flaggedLines.map((l) => `- ${l}`));
+  const text = [
+    `Site attendance, ${when}`,
+    "",
+    counts,
+    ...(offNote ? [offNote] : []),
+    ...(rows.length ? ["", "Who came:"] : []),
+    ...rows.map((r) => `- ${r.userName} (${r.siteName}): in ${r.inClock || "-"}, out ${outText(r)}${r.workedText ? `, worked ${r.workedText}` : ""}${noteText(r) ? `. ${noteText(r)}` : ""}`),
+    ...(missingLines.length ? ["", "Did not come:", ...missingLines.map((l) => `- ${l}`)] : []),
+    ...(reviewLine ? ["", `${reviewLine}: ${reviewUrl}`] : []),
+  ].join("\n");
 
-  const list = (items: string[]) => `<ul>${items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>`;
   const html = [
-    `<p><b>Attendance summary for ${esc(when)}</b></p>`,
-    `<p>${esc(counts)}</p>`,
-    offNote ? `<p>${esc(offNote)}</p>` : "",
-    allClear ? "<p>All clear. No flags and everyone checked in.</p>" : "",
-    missingLines.length ? `<p><b>Not checked in:</b></p>${list(missingLines)}` : "",
-    flaggedLines.length ? `<p><b>Flagged:</b></p>${list(flaggedLines)}` : "",
+    `<p style="font-size:16px;"><b>Site attendance, ${escapeHtml(when)}</b></p>`,
+    `<p>${escapeHtml(counts)}</p>`,
+    offNote ? `<p>${escapeHtml(offNote)}</p>` : "",
+    rows.length ? htmlTable(["Name", "Site", "In", "Out", "Worked", "Note"], rows.map((r) => [r.userName, r.siteName, r.inClock || "-", outText(r), r.workedText || "-", noteText(r)])) : "",
+    missingLines.length ? `<p><b>Did not come:</b></p><ul>${missingLines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>` : "",
+    reviewLine ? `<p>${escapeHtml(reviewLine)}. <a href="${escapeHtml(reviewUrl)}">Open review</a></p>` : "",
   ].join("");
 
-  return { subject, text: textParts.join("\n"), html };
+  return { subject, text, html };
 }

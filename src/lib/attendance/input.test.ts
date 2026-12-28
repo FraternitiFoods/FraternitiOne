@@ -23,6 +23,8 @@ const settings = {
   photoRetentionDays: 90, selfieRequired: true, deviceLock: true, allowWithoutLocation: false, adminCanMark: false,
   presenceWindows: [{ start: "15:30", end: "17:00" }, { start: "12:00", end: "13:30" }],
   summaryEmails: ["Admin@Fraterniti.co.in", "admin@fraterniti.co.in"],
+  summaryEnabled: true, summaryHour: 22, remindersEnabled: true, checkInReminderHour: 8, checkOutReminderHour: 20,
+  accountsReportEnabled: true, accountsEmails: ["accounts@fraterniti.co.in"],
 };
 
 describe("parseSettingsInput", () => {
@@ -31,6 +33,13 @@ describe("parseSettingsInput", () => {
     expect(r.ok && r.data.presenceWindows[0].start).toBe("12:00");
     expect(r.ok && r.data.summaryEmails).toEqual(["admin@fraterniti.co.in"]);
     expect(parseSettingsInput({ ...settings, summaryEmails: ["not-an-email"] }).ok).toBe(false);
+  });
+  it("accepts only mail hours the clock covers, and a morning reminder before the evening one", () => {
+    expect(parseSettingsInput({ ...settings, summaryHour: 23 }).ok).toBe(true);
+    expect(parseSettingsInput({ ...settings, summaryHour: 24 }).ok).toBe(false);
+    expect(parseSettingsInput({ ...settings, summaryHour: 5 }).ok).toBe(false);
+    expect(parseSettingsInput({ ...settings, checkInReminderHour: 20 }).ok).toBe(false);
+    expect(parseSettingsInput({ ...settings, accountsEmails: ["nope"] }).ok).toBe(false);
   });
   it("rejects overlapping, reversed or malformed windows and half > full", () => {
     expect(parseSettingsInput({ ...settings, presenceWindows: [{ start: "12:00", end: "14:00" }, { start: "13:00", end: "15:00" }] }).ok).toBe(false);

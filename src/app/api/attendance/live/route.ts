@@ -14,5 +14,5 @@ export async function GET(request: NextRequest) {
   await ensureDbAwake();
   const dayId = request.nextUrl.searchParams.get("dayId");
   if (dayId) return NextResponse.json({ ok: true, route: await getRoute(dayId) });
-  return NextResponse.json({ ok: true, rows: await getLiveRows() });
+  return NextResponse.json({ ok: true, rows: await getLiveRows({ includeTest: request.nextUrl.searchParams.get("test") === "1" }) });
 }

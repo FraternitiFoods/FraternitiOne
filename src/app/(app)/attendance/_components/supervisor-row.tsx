@@ -5,19 +5,20 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { PasswordInput } from "@/components/ui/password-input";
-import { deleteSupervisor, resetPhoneAction, resetSupervisorPassword, setSupervisorActive, setSupervisorSites } from "../actions";
+import { deleteSupervisor, resetPhoneAction, resetSupervisorPassword, setSupervisorActive, setSupervisorSites, setSupervisorTest } from "../actions";
 
 type Props = {
   id: string;
   name: string;
   mobile: string;
   isActive: boolean;
+  isTest: boolean;
   phoneBound: boolean;
   siteIds: string[];
   sites: { id: string; name: string }[];
 };
 
-export function SupervisorRow({ id, name, mobile, isActive, phoneBound, siteIds, sites }: Props) {
+export function SupervisorRow({ id, name, mobile, isActive, isTest, phoneBound, siteIds, sites }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [open, setOpen] = useState(false);
@@ -41,6 +42,7 @@ export function SupervisorRow({ id, name, mobile, isActive, phoneBound, siteIds,
         <div>
           <div className="font-medium">
             {name} {!isActive && <span className="ml-1 rounded-full bg-muted px-2 py-0.5 text-xs">Inactive</span>}
+            {isTest && <span className="ml-1 rounded-full bg-sky-100 px-2 py-0.5 text-xs text-sky-900">Test</span>}
           </div>
           <div className="text-xs text-muted-foreground">
             {mobile} · {phoneBound ? "phone registered" : "phone not registered yet"} · {siteIds.length} site(s)
@@ -80,6 +82,9 @@ export function SupervisorRow({ id, name, mobile, isActive, phoneBound, siteIds,
             </Button>
             <Button type="button" size="sm" variant="outline" disabled={pending || !phoneBound} onClick={() => run(() => resetPhoneAction(id), "Phone reset. The next phone they use becomes the registered phone.")}>
               Reset phone
+            </Button>
+            <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => run(() => setSupervisorTest(id, !isTest), isTest ? "Now a real supervisor: included in the sheet and emails." : "Marked as test: left out of the sheet, emails and exports.")}>
+              {isTest ? "Mark as real" : "Mark as test"}
             </Button>
             <Button type="button" size="sm" variant={isActive ? "destructive" : "default"} disabled={pending} onClick={() => run(() => setSupervisorActive(id, !isActive), isActive ? "Supervisor deactivated." : "Supervisor activated.")}>
               {isActive ? "Deactivate" : "Activate"}

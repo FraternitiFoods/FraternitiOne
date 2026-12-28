@@ -1,36 +1,45 @@
 import { describe, expect, it } from "vitest";
-import { buildSummary } from "./daily-summary-text";
+import { buildSummary, type SummaryRow } from "./daily-summary-text";
 
-const row = (over: Partial<{ userName: string; siteName: string; late: boolean; flags: string[] }> = {}) => ({ userName: "Ravi", siteName: "Indore", late: false, flags: [], ...over });
+const row = (over: Partial<SummaryRow> = {}): SummaryRow => ({ userName: "Ravi", siteName: "Indore", status: "COMPLETE", reviewStatus: "OK", dayType: "FULL", late: false, flags: [], inClock: "9:10 AM", outClock: "6:00 PM", workedText: "8h 50 mins", ...over });
+const base = { dateKey: "2026-12-16", rows: [row()], notYet: [], offDay: false, pendingReview: 0, reviewUrl: "https://x.test/review" };
 
 describe("buildSummary", () => {
-  it("says all clear when nobody is flagged or missing", () => {
-    const s = buildSummary({ dateKey: "2026-12-16", rows: [row()], notYet: [], offDay: false });
-    expect(s.subject).toContain("all clear");
-    expect(s.text).toContain("Checked in: 1 | Not checked in: 0 | Late: 0 | Flagged: 0");
+  it("shows in, out and worked time in plain words", () => {
+    const s = buildSummary(base);
+    expect(s.subject).toBe("Site attendance 16 Dec 2026: 1 came, 0 did not come");
+    expect(s.text).toContain("- Ravi (Indore): in 9:10 AM, out 6:00 PM, worked 8h 50 mins");
+    expect(s.text).not.toContain("Did not come:");
+    expect(s.text).not.toContain("review");
   });
 
-  it("lists missing people and flagged rows with counts", () => {
+  it("tells who is still in, who forgot to check out, who is late and who is missing", () => {
     const s = buildSummary({
-      dateKey: "2026-12-16",
-      rows: [row({ late: true, flags: ["Outside site"] })],
+      ...base,
+      rows: [row({ status: "OPEN", dayType: null, outClock: "", workedText: "", late: true }), row({ userName: "Asha", status: "NO_CHECKOUT", reviewStatus: "PENDING", dayType: null, outClock: "", workedText: "", flags: ["No checkout"] })],
       notYet: [{ name: "Amit", sites: ["Cuttack"] }],
-      offDay: false,
+      pendingReview: 2,
     });
-    expect(s.subject).toContain("1 not checked in, 1 flagged");
+    expect(s.text).toContain("2 came, 1 did not come, 1 came late, 1 not checked out yet.");
+    expect(s.text).toContain("- Ravi (Indore): in 9:10 AM, out Not yet. Late");
+    expect(s.text).toContain("- Asha (Indore): in 9:10 AM, out Did not check out");
     expect(s.text).toContain("- Amit (Cuttack)");
-    expect(s.text).toContain("- Ravi (Indore): Outside site");
-    expect(s.text).toContain("Late: 1");
+    expect(s.text).toContain("2 days are waiting for your review: https://x.test/review");
   });
 
-  it("skips the not-checked-in list on a Sunday or holiday", () => {
-    const s = buildSummary({ dateKey: "2026-12-13", rows: [], notYet: [{ name: "Amit", sites: [] }], offDay: true });
+  it("marks a day that needs checking and says why in plain words", () => {
+    const s = buildSummary({ ...base, rows: [row({ reviewStatus: "PENDING", flags: ["Outside site"] })] });
+    expect(s.text).toContain("Needs checking: Was away from the site");
+  });
+
+  it("does not list anyone as missing on a Sunday or holiday", () => {
+    const s = buildSummary({ ...base, rows: [], notYet: [{ name: "Amit", sites: [] }], offDay: true });
     expect(s.text).not.toContain("Amit");
-    expect(s.text).toContain("Not checked in: 0");
+    expect(s.text).not.toContain("did not come");
   });
 
   it("escapes names in the HTML", () => {
-    const s = buildSummary({ dateKey: "2026-12-16", rows: [row({ userName: "<b>x</b>", flags: ["Weak GPS"] })], notYet: [], offDay: false });
+    const s = buildSummary({ ...base, rows: [row({ userName: "<b>x</b>" })] });
     expect(s.html).toContain("&lt;b&gt;x&lt;/b&gt;");
     expect(s.html).not.toContain("<b>x</b>");
   });

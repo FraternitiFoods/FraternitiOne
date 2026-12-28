@@ -113,6 +113,8 @@ model User {
   /// Attendance device lock (docs/attendance-plan.md section 6): the one phone a supervisor may use.
   deviceId            String?
   deviceBoundAt       DateTime?
+  /// A supervisor used only for trying things out: never in the Google Sheet, emails or exports; hidden on Attendance pages unless "Show test" is on.
+  isTestSupervisor    Boolean   @default(false)
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
@@ -1966,6 +1968,20 @@ model AttSetting {
   summaryEmails        String[] @default([])
   /// IST date the last summary was sent for, so a cron retry never sends it twice.
   lastSummaryFor       DateTime? @db.Date
+  summaryEnabled       Boolean  @default(true)
+  /// IST hour (6-23) from which the mail is due. The clock is the Google Sheet script (docs/attendance-sheet-receiver.gs, tick()).
+  summaryHour          Int      @default(22)
+  /// Check In / Check Out reminder emails to supervisors who have not done it yet.
+  remindersEnabled        Boolean   @default(true)
+  checkInReminderHour     Int       @default(8)
+  checkOutReminderHour    Int       @default(20)
+  lastCheckInReminderFor  DateTime? @db.Date
+  lastCheckOutReminderFor DateTime? @db.Date
+  /// Monthly report to Accounts, on the 1st, about the month before.
+  accountsReportEnabled   Boolean   @default(true)
+  accountsEmails          String[]  @default(["accounts@fraterniti.co.in"])
+  /// First day of the last month that was reported.
+  lastAccountsReportFor   DateTime? @db.Date
   /// Live location tracking from Check In to Check Out (APK only). OFF by default so deploying the code changes nothing.
   liveTrackingEnabled     Boolean @default(false)
   signalGapFlagMinutes    Int     @default(20)

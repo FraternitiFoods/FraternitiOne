@@ -91,6 +91,8 @@ export async function sendEmail(params: {
   /** Overrides EMAIL_FROM (offer letters send as the logged-in HR person). */
   from?: string;
   replyTo?: string;
+  /** Same key within 24 h = Resend sends it only once, so a retried job never mails someone twice. */
+  idempotencyKey?: string;
 }): Promise<void> {
   const { error } = await getClient().emails.send({
     from: params.from ?? getFrom(),
@@ -102,7 +104,9 @@ export async function sendEmail(params: {
     text: params.text,
     html: params.html,
     attachments: params.attachments,
-  });
+  }, params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : undefined);
+  // This key was already used for an accepted mail whose content has changed since: it was sent, so this is not a failure.
+  if (params.idempotencyKey && error?.name === "invalid_idempotent_request") return;
   if (error) {
     throw new Error(`Resend failed to send (${error.name}): ${error.message}`);
   }

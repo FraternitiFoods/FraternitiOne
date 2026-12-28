@@ -16,3 +16,8 @@ export function normalizeMobile(input: string): string | null {
 export function supervisorPlaceholderEmail(mobile: string): string {
   return `${mobile}@supervisor.invalid`;
 }
+
+/** False for the placeholder above: mailing it would only bounce. */
+export function hasRealEmail(email: string): boolean {
+  return !email.toLowerCase().endsWith(".invalid");
+}

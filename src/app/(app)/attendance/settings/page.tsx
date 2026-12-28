@@ -1,15 +1,20 @@
 import { requireAttendanceAdmin } from "@/lib/attendance/access";
 import { getAttendanceSettings, windowsOf } from "@/lib/attendance/settings";
+import { hasRealEmail } from "@/lib/attendance/mobile";
 import { db } from "@/lib/db";
 import { HolidaysEditor } from "../_components/holidays-editor";
 import { SettingsForm } from "../_components/settings-form";
 
 export default async function AttendanceSettingsPage() {
-  await requireAttendanceAdmin();
-  const [s, holidays] = await Promise.all([getAttendanceSettings(), db.attHoliday.findMany({ orderBy: { date: "desc" }, take: 60 })]);
+  const admin = await requireAttendanceAdmin();
+  const [s, holidays, supervisors] = await Promise.all([getAttendanceSettings(), db.attHoliday.findMany({ orderBy: { date: "desc" }, take: 60 }),
+    db.user.findMany({ where: { role: "SITE_SUPERVISOR", isActive: true, isTestSupervisor: false }, select: { name: true, email: true }, orderBy: { name: "asc" } }),
+  ]);
   return (
     <div className="space-y-5">
     <SettingsForm
+      myEmail={admin.email}
+      noEmailNames={supervisors.filter((u) => !hasRealEmail(u.email)).map((u) => u.name)}
       initial={{
         shiftStart: s.shiftStart,
         lateAfterMinutes: s.lateAfterMinutes,
@@ -24,7 +29,14 @@ export default async function AttendanceSettingsPage() {
         adminCanMark: s.adminCanMark,
         liveTrackingEnabled: s.liveTrackingEnabled,
         presenceWindows: windowsOf(s.presenceWindows),
+        summaryEnabled: s.summaryEnabled,
+        summaryHour: s.summaryHour,
         summaryEmails: s.summaryEmails,
+        remindersEnabled: s.remindersEnabled,
+        checkInReminderHour: s.checkInReminderHour,
+        checkOutReminderHour: s.checkOutReminderHour,
+        accountsReportEnabled: s.accountsReportEnabled,
+        accountsEmails: s.accountsEmails,
       }}
     />
     <HolidaysEditor holidays={[...holidays].reverse().map((h) => ({ dateKey: h.date.toISOString().slice(0, 10), label: h.label }))} />

@@ -1,16 +1,19 @@
 /**
- * Fraterniti One -> attendance record in this Google Sheet.
- * Receives the JSON that /api/cron/attendance-sheet POSTs every ~10 minutes.
+ * Fraterniti One -> attendance record in this Google Sheet, and the clock for the attendance emails.
+ *
+ * What you see: "Today" (live view), "Month" (pick a month, colour calendar), "All Records" (one row per person per day).
+ * "Data_Months" and "Legend" are hidden helpers that feed "Month".
  *
  * THIS SHEET IS THE PERMANENT RECORD. Nothing the app sends can delete or shrink it:
- *   "Archive"      one row per supervisor per day. New rows are appended; a row can still be corrected for 2 days
- *                  (admin review), after that it is FROZEN and the app can never overwrite it again.
+ *   "All Records"  New rows are appended; a row can still be corrected for 2 days (admin review), after that it is FROZEN
+ *                  and the app can never overwrite it again.
  *   "Data_Months"  one row per supervisor per month (P/L/A codes). Only the current and previous month can change.
- *   "Today"        live view only, overwritten every push (NOT a record; the Archive has the day's rows).
- * "Month View" (dropdown + calendar grid) and "Legend" are built by setup() and only read Data_Months.
+ *   "Today"        live view only, overwritten every push (NOT a record).
  * If the app's database is ever lost, an empty push changes nothing here.
- * Do not type in Today / Data_Months / Archive. Do your own work in other tabs.
+ * Do not type in these tabs. Do your own work in other tabs.
  *
+ * tick() runs every 5 minutes but calls the site only once per hour (06:00-23:00 IST). The site then sends the emails that are
+ * due and pushes fresh data back into doPost() below. If a call fails, tick() tries again 5 minutes later.
  * A copy of the whole sheet is saved to Drive every Monday (weeklyBackup, newest 8 kept).
  * Setup: see docs/attendance-sheet-setup.md.
  */
@@ -18,18 +21,21 @@
 // Any long random string (32+ chars). The SAME value goes in the app's SHEET_WEBHOOK_SECRET.
 var SECRET = "PASTE-A-LONG-RANDOM-STRING-HERE";
 
+var SITE_URL = "https://fraterniti.one";
+var TICK_FROM_HOUR = 6;
+var TICK_TO_HOUR = 23;
+
 var TODAY = "Today";
 var DATA = "Data_Months";
-var ARCHIVE = "Archive";
-var VIEW = "Month View";
+var ARCHIVE = "All Records";
+var VIEW = "Month";
 var LEGEND = "Legend";
 
-var TODAY_HEADERS = ["Supervisor", "Site", "Status", "Check-in", "Check-out", "Hours", "Late", "Flags", "Review"];
+var TODAY_HEADERS = ["Supervisor", "Site", "In", "Out", "Hours", "Status", "Notes"];
 var TODAY_FIRST_ROW = 5;
-var DATA_COLS = 38; // Month, Supervisor, Sites, days 1-31, Present, Late, Absent, To review
-var ARCHIVE_HEADERS = ["Date", "Supervisor", "Site", "Status", "Check-in", "Check-out", "Hours", "Late", "Flags", "Review", "Last synced (IST)"];
-var ARCHIVE_WIDTH = 10; // columns the app sends (Date .. Review); the 11th is stamped here
-var CORRECTION_DAYS = 2; // an Archive row can be corrected this many days back, then it is frozen
+var DATA_COLS = 38; // Month, Supervisor, Sites, days 1-31, Present, Late, Absent, Needs checking
+var ARCHIVE_HEADERS = ["Date"].concat(TODAY_HEADERS);
+var CORRECTION_DAYS = 2; // an All Records row can be corrected this many days back, then it is frozen
 var BACKUP_PREFIX = "Attendance backup ";
 var BACKUPS_TO_KEEP = 8;
 
@@ -51,7 +57,7 @@ function shiftDateKey_(key, days) {
   return d.toISOString().slice(0, 10);
 }
 
-/** Oldest Archive date that can still be corrected. */
+/** Oldest All Records date that can still be corrected. */
 function archiveWindowStart_(todayKey) {
   return shiftDateKey_(todayKey, -CORRECTION_DAYS);
 }
@@ -61,6 +67,12 @@ function prevMonthKey_(todayKey) {
   var p = todayKey.split("-");
   var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 2, 1));
   return d.toISOString().slice(0, 7);
+}
+
+/** True once per IST hour inside the working hours. `slot` = "yyyy-MM-dd HH"; `lastSlot` = the last one that succeeded. */
+function shouldTick_(slot, lastSlot) {
+  var hour = Number(slot.slice(11));
+  return hour >= TICK_FROM_HOUR && hour <= TICK_TO_HOUR && slot !== lastSlot;
 }
 
 /**
@@ -125,6 +137,23 @@ function mergeKeyed_(existing, incoming, keyCols, canUpdate) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Clock: started every 5 minutes by the trigger that setup() creates
+// ---------------------------------------------------------------------------------------------
+
+function tick() {
+  var props = PropertiesService.getScriptProperties();
+  var slot = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH");
+  if (!shouldTick_(slot, props.getProperty("lastTick"))) return;
+  try {
+    var res = UrlFetchApp.fetch(SITE_URL + "/api/cron/attendance-tick", { headers: { Authorization: "Bearer " + SECRET }, muteHttpExceptions: true });
+    if (res.getResponseCode() === 200) props.setProperty("lastTick", slot);
+    else console.error("tick: HTTP " + res.getResponseCode() + " " + res.getContentText().slice(0, 300));
+  } catch (err) {
+    console.error("tick: " + err); // not marked as done, so the next run (5 minutes later) tries again
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Web app
 // ---------------------------------------------------------------------------------------------
 
@@ -161,13 +190,14 @@ function doPost(e) {
 
     // Records first, so a failure in the view below can never cost a record.
     var windowStart = archiveWindowStart_(todayKey);
-    var a = upsert_(archive, ARCHIVE_HEADERS.length, [0, 1, 2], cleanRows_(archiveIn, ARCHIVE_WIDTH, /^\d{4}-\d{2}-\d{2}$/, todayKey), function (r) { return r[0] >= windowStart; }, stamp);
+    var a = upsert_(archive, ARCHIVE_HEADERS.length, [0, 1, 2], cleanRows_(archiveIn, ARCHIVE_HEADERS.length, /^\d{4}-\d{2}-\d{2}$/, todayKey), function (r) { return r[0] >= windowStart; });
     var prevMonth = prevMonthKey_(todayKey);
-    var m = upsert_(data, DATA_COLS, [0, 1], cleanRows_(body.months, DATA_COLS, /^\d{4}-\d{2}$/, todayKey.slice(0, 7)), function (r) { return r[0] >= prevMonth; }, null);
+    var m = upsert_(data, DATA_COLS, [0, 1], cleanRows_(body.months, DATA_COLS, /^\d{4}-\d{2}$/, todayKey.slice(0, 7)), function (r) { return r[0] >= prevMonth; });
 
     // Live view only (NOT a record): overwritten every push.
     today.getRange("B2").setNumberFormat("@").setValue(stamp);
     writeView_(today, TODAY_FIRST_ROW, TODAY_HEADERS.length, body.today);
+    showNewMonth_(ss, todayKey.slice(0, 7));
 
     return json_({ ok: true, today: body.today.length, archive: a, months: m });
   } finally {
@@ -175,17 +205,27 @@ function doPost(e) {
   }
 }
 
+/** On the first push of a new month, moves the Month tab to that month. Otherwise the reader's own choice is left alone. */
+function showNewMonth_(ss, month) {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty("shownMonth") === month) return;
+  try {
+    SpreadsheetApp.flush(); // the dropdown list is a formula over the rows written above
+    ss.getSheetByName(VIEW).getRange("B1").setValue(month);
+    props.setProperty("shownMonth", month);
+  } catch (err) {
+    console.error("showNewMonth: " + err); // only a view; tried again on the next push
+  }
+}
+
 /** Applies mergeKeyed_ to a sheet: updates single rows, appends new ones at the bottom. Never clears or deletes. */
-function upsert_(sheet, cols, keyCols, incoming, canUpdate, stamp) {
+function upsert_(sheet, cols, keyCols, incoming, canUpdate) {
   var n = Math.max(0, sheet.getLastRow() - 1);
   var existing = n ? sheet.getRange(2, 1, n, cols).getValues().map(function (r) { return normRow_(r, cols); }) : [];
   var plan = mergeKeyed_(existing, incoming, keyCols, canUpdate);
 
-  function full(row) {
-    return stamp === null ? normRow_(row, cols) : normRow_(row, cols - 1).concat([stamp]);
-  }
   plan.updates.forEach(function (u) {
-    sheet.getRange(u.index + 2, 1, 1, cols).setNumberFormat("@").setValues([full(u.row)]);
+    sheet.getRange(u.index + 2, 1, 1, cols).setNumberFormat("@").setValues([normRow_(u.row, cols)]);
   });
   if (plan.appends.length) {
     var firstRow = n + 2;
@@ -193,7 +233,7 @@ function upsert_(sheet, cols, keyCols, incoming, canUpdate, stamp) {
     if (sheet.getMaxRows() < need) sheet.insertRowsAfter(sheet.getMaxRows(), need - sheet.getMaxRows());
     var range = sheet.getRange(firstRow, 1, plan.appends.length, cols);
     range.setNumberFormat("@");
-    range.setValues(plan.appends.map(full));
+    range.setValues(plan.appends.map(function (row) { return normRow_(row, cols); }));
   }
   return { appended: plan.appends.length, updated: plan.updates.length, frozen: plan.frozen };
 }
@@ -232,23 +272,55 @@ function weeklyBackup() {
 // One-time layout. Run from the editor (Run > setup). Safe to run again: it rebuilds layout only, never touches records.
 // ---------------------------------------------------------------------------------------------
 
+function headerRow_(range, headers) {
+  range.setNumberFormat("@").setValues([headers]).setFontWeight("bold").setBackground("#e8eaed");
+}
+
+function colourStatus_(sheet, a1) {
+  var range = sheet.getRange(a1);
+  sheet.setConditionalFormatRules([["Done", "#c8e6c9"], ["On site", "#bbdefb"], ["Not come", "#ef9a9a"], ["No check out", "#ffcc80"], ["Needs checking", "#ffe082"], ["Rejected", "#e57373"]].map(function (p) {
+    return SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo(p[0]).setBackground(p[1]).setRanges([range]).build();
+  }));
+}
+
 function setup() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   function tab(name) { return ss.getSheetByName(name) || ss.insertSheet(name); }
 
-  // --- Today (live view)
-  var today = tab(TODAY);
-  today.getRange("A1").setValue("Attendance - Today (live view from Fraterniti One; the permanent record is the Archive tab)").setFontWeight("bold").setFontSize(14);
-  today.getRange("A2").setValue("Last updated (IST):");
-  today.getRange("A3").setValue("Refreshes about every 10 minutes between 08:30 and 20:30 IST. Do not type here; it gets overwritten.").setFontColor("#666666");
-  today.getRange(4, 1, 1, TODAY_HEADERS.length).setValues([TODAY_HEADERS]).setFontWeight("bold").setBackground("#e8eaed");
-  today.setFrozenRows(4);
+  // Names used by the older version of this script. Renamed, so nothing in them is lost.
+  var oldView = ss.getSheetByName("Month View");
+  if (oldView && !ss.getSheetByName(VIEW)) oldView.setName(VIEW);
+  var oldArchive = ss.getSheetByName("Archive");
+  if (oldArchive && !ss.getSheetByName(ARCHIVE)) {
+    if (oldArchive.getLastRow() <= 1) {
+      oldArchive.clear();
+      oldArchive.setName(ARCHIVE);
+    } else {
+      oldArchive.setName("Archive (old)").hideSheet(); // has records in the old columns: kept exactly as they are
+    }
+  }
 
-  // --- Archive (permanent record, append-only)
+  // --- Today (live view, not a record, so it can be rebuilt from scratch)
+  var today = tab(TODAY);
+  today.clear();
+  today.clearConditionalFormatRules();
+  today.getRange("A1").setValue("Today").setFontWeight("bold").setFontSize(16);
+  today.getRange("A2").setValue("Last updated:").setFontColor("#666666");
+  today.getRange("B2").setFontColor("#666666");
+  today.getRange("A3").setValue("Updates every hour, 8 AM to 10 PM. Please do not type here.").setFontColor("#999999").setFontSize(9);
+  headerRow_(today.getRange(4, 1, 1, TODAY_HEADERS.length), TODAY_HEADERS);
+  today.setFrozenRows(4);
+  [160, 200, 90, 90, 110, 130, 360].forEach(function (w, i) { today.setColumnWidth(i + 1, w); });
+  colourStatus_(today, "F5:F");
+
+  // --- All Records (permanent record, append-only)
   var archive = tab(ARCHIVE);
   archive.getRange(1, 1, archive.getMaxRows(), ARCHIVE_HEADERS.length).setNumberFormat("@");
-  archive.getRange(1, 1, 1, ARCHIVE_HEADERS.length).setValues([ARCHIVE_HEADERS]).setFontWeight("bold").setBackground("#e8eaed");
+  headerRow_(archive.getRange(1, 1, 1, ARCHIVE_HEADERS.length), ARCHIVE_HEADERS);
   archive.setFrozenRows(1);
+  [100, 160, 200, 90, 90, 110, 130, 360].forEach(function (w, i) { archive.setColumnWidth(i + 1, w); });
+  archive.clearConditionalFormatRules();
+  colourStatus_(archive, "G2:G");
   if (archive.getProtections(SpreadsheetApp.ProtectionType.SHEET).length === 0) {
     var protection = archive.protect().setDescription("Attendance record: only the sync script writes here");
     try {
@@ -264,11 +336,11 @@ function setup() {
   var data = tab(DATA);
   var head = ["Month", "Supervisor", "Sites"];
   for (var d = 1; d <= 31; d++) head.push(String(d));
-  head = head.concat(["Present days", "Late", "Absent", "To review"]);
+  head = head.concat(["Present days", "Late", "Absent", "Needs checking"]);
   data.getRange(1, 1, 1, DATA_COLS).setNumberFormat("@").setValues([head]).setFontWeight("bold").setBackground("#e8eaed");
   data.setFrozenRows(1);
 
-  // --- Legend (also holds the month list that feeds the dropdown)
+  // --- Legend (hidden; also holds the month list that feeds the dropdown)
   var legend = tab(LEGEND);
   legend.clear();
   legend.getRange("A1:B1").setValues([["Code", "Meaning"]]).setFontWeight("bold");
@@ -278,7 +350,7 @@ function setup() {
     ["H", "Half day"],
     ["S", "Short (under half day)"],
     ["A", "Absent"],
-    ["N", "No check out (needs review)"],
+    ["N", "No check out (needs checking)"],
     ["R", "Rejected by Admin"],
     ["…", "Day in progress"],
     ["–", "Sunday / holiday, no work"]
@@ -296,14 +368,14 @@ function setup() {
   picker.setNumberFormat("@").setBackground("#fff8e1").setFontWeight("bold");
   picker.setValue(Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM"));
   picker.setDataValidation(SpreadsheetApp.newDataValidation().requireValueInRange(legend.getRange("D2:D"), true).setAllowInvalid(false).build());
-  view.getRange("C1").setValue("<- pick a month. Read-only copy of Fraterniti One; older months are kept for good.").setFontColor("#666666");
-  view.getRange("A2").setValue("Last updated (IST):");
+  view.getRange("C1").setValue("<- pick a month").setFontColor("#666666");
+  view.getRange("A2").setValue("Last updated:");
   view.getRange("B2").setFormula("=Today!B2");
 
   // Weekday row (row 3) and day-number row (row 4); weekday blank past month end.
   var dayHead = ["Supervisor", "Site"];
   for (var i = 1; i <= 31; i++) dayHead.push(i);
-  dayHead = dayHead.concat(["Present days", "Late", "Absent", "To review"]);
+  dayHead = dayHead.concat(["Present days", "Late", "Absent", "Needs checking"]);
   view.getRange(4, 1, 1, dayHead.length).setValues([dayHead]).setFontWeight("bold").setBackground("#e8eaed").setHorizontalAlignment("center");
   for (var c = 1; c <= 31; c++) {
     view.getRange(3, 2 + c).setFormula(
@@ -311,7 +383,9 @@ function setup() {
     );
   }
   view.getRange(3, 3, 1, 31).setFontColor("#666666").setHorizontalAlignment("center").setFontSize(9);
-  view.getRange("A5").setFormula('=IFERROR(FILTER({Data_Months!B2:C, Data_Months!D2:AL}, Data_Months!A2:A=$B$1), "No data for this month")');
+  view.getRange("G1").setValue("P present, L late, H half day, S short day, A absent, N no check out, R rejected, – Sunday/holiday").setFontColor("#666666").setFontSize(9);
+  // Only people with at least one marked day that month, so the calendar has no empty rows.
+  view.getRange("A5").setFormula('=IFERROR(FILTER({Data_Months!B2:C, Data_Months!D2:AL}, Data_Months!A2:A=$B$1, BYROW(Data_Months!D2:AH, LAMBDA(r, COUNTIF(r, "?*")>0))), "No data for this month")');
   view.getRange("C5:AG").setHorizontalAlignment("center");
   view.setFrozenRows(4);
   view.setFrozenColumns(2);
@@ -327,12 +401,22 @@ function setup() {
   });
   view.setConditionalFormatRules(rules);
 
-  // --- Weekly backup trigger (Mondays ~03:00 IST). Replace ours, never someone else's.
+  // --- Triggers: weekly backup (Mondays ~03:00 IST) and the 5-minute clock. Replace ours, never someone else's.
   ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (t.getHandlerFunction() === "weeklyBackup") ScriptApp.deleteTrigger(t);
+    if (t.getHandlerFunction() === "weeklyBackup" || t.getHandlerFunction() === "tick") ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger("weeklyBackup").timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(3).inTimezone("Asia/Kolkata").create();
+  ScriptApp.newTrigger("tick").timeBased().everyMinutes(5).create();
 
-  ss.setActiveSheet(view);
-  ss.toast("Setup done (Archive + weekly backup ready). Now: Deploy > Manage deployments > Edit > New version.", "Attendance", 10); // toast, not alert: an alert blocks the run until someone clicks OK
+  // --- Order and visibility: the three tabs people read come first, helpers are hidden (not deleted).
+  [today, view, archive].forEach(function (sheet, i) {
+    sheet.showSheet();
+    ss.setActiveSheet(sheet);
+    ss.moveActiveSheet(i + 1);
+  });
+  data.hideSheet();
+  legend.hideSheet();
+
+  ss.setActiveSheet(today);
+  ss.toast("Setup done (tabs, hourly update and weekly backup ready). Now: Deploy > Manage deployments > Edit > New version.", "Attendance", 10); // toast, not alert: an alert blocks the run until someone clicks OK
 }
