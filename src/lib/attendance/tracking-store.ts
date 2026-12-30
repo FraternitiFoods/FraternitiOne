@@ -1,6 +1,7 @@
 import "server-only";
 
 import { db } from "@/lib/db";
+import type { AttGroup } from "./groups";
 import { haversineM } from "./rules";
 import { clampRecordedAt, hashTrackingToken, isUsableFix, newTrackingToken, trackingExpired, type PingDiag, type PingPoint } from "./tracking";
 
@@ -21,11 +22,11 @@ export async function clearTrackingToken(dayId: string): Promise<void> {
 export async function findTrackedDay(token: string, now: Date = new Date()) {
   const day = await db.attDay.findUnique({
     where: { trackingTokenHash: hashTrackingToken(token) },
-    select: { id: true, siteId: true, status: true, checkInAt: true, checkOutAt: true, lastPingAt: true, user: { select: { isActive: true } } },
+    select: { id: true, group: true, siteId: true, officeId: true, status: true, checkInAt: true, checkOutAt: true, lastPingAt: true, user: { select: { isActive: true } } },
   });
   if (!day || !day.checkInAt || day.checkOutAt || day.status !== "OPEN" || !day.user.isActive) return null;
   if (trackingExpired(day.checkInAt, now)) return null; // forgotten Check Out: the app is told to stop
-  return { id: day.id, siteId: day.siteId, checkInAt: day.checkInAt, lastPingAt: day.lastPingAt };
+  return { id: day.id, group: day.group, siteId: day.siteId, officeId: day.officeId, checkInAt: day.checkInAt, lastPingAt: day.lastPingAt };
 }
 
 /** What the phone says about itself (last GPS fix, last error, app version). Kept on the day so the Admin can see why there are no points. */
@@ -38,8 +39,8 @@ export async function storeDiag(dayId: string, diag: PingDiag, now: Date): Promi
 }
 
 /** Stores a batch (a retry of the same point is ignored) and moves the day's "latest point" forward. Returns how many were kept. */
-export async function storePings(day: { id: string; siteId: string; checkInAt: Date; lastPingAt: Date | null }, points: PingPoint[], now: Date): Promise<number> {
-  const geo = await db.attSiteGeo.findUnique({ where: { siteId: day.siteId } });
+export async function storePings(day: { id: string; group: AttGroup; siteId: string | null; officeId: string | null; checkInAt: Date; lastPingAt: Date | null }, points: PingPoint[], now: Date): Promise<number> {
+  const geo = day.officeId ? await db.attPlace.findUnique({ where: { id: day.officeId } }) : await db.attSiteGeo.findUnique({ where: { siteId: day.siteId ?? "" } });
   const rows = points
     .map((p) => ({ p, recordedAt: clampRecordedAt(p.t, now.getTime(), day.checkInAt.getTime()) }))
     .flatMap(({ p, recordedAt }) =>

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PRESENCE_CHECKS_ENABLED } from "@/lib/attendance/settings-shape";
+import { wording, type AttGroup } from "@/lib/attendance/groups";
 import { saveAttendanceSettings } from "../actions";
 import { SaveButton } from "./save-button";
 
@@ -43,7 +44,12 @@ const SWITCHES: { key: keyof Values; label: string }[] = [
   { key: "liveTrackingEnabled", label: "Live location tracking from Check In to Check Out (supervisors must use the Android app; Admin sees the Live Map; email alert after 20 min of silence)" },
 ];
 
-export function SettingsForm({ initial }: { initial: Values }) {
+/** Settings that mean nothing on the company side: late is simply "after the come-in time", and an Admin tests by switching themselves ON as an employee. */
+const NOT_FOR_COMPANY: (keyof Values)[] = ["lateAfterMinutes", "adminCanMark"];
+
+export function SettingsForm({ initial, group = "SITE" }: { initial: Values; group?: AttGroup }) {
+  const company = group === "COMPANY";
+  const shown = (x: { key: keyof Values }) => !company || !NOT_FOR_COMPANY.includes(x.key);
   const [v, setV] = useState<Values>(initial);
   const [saved, setSaved] = useState<Values>(initial);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +62,7 @@ export function SettingsForm({ initial }: { initial: Values }) {
     setError(null);
     const { presenceWindows, ...rest } = v;
     startTransition(async () => {
-      const r = await saveAttendanceSettings(PRESENCE_CHECKS_ENABLED ? { ...rest, presenceWindows } : rest);
+      const r = await saveAttendanceSettings(PRESENCE_CHECKS_ENABLED ? { ...rest, presenceWindows } : rest, group);
       if (!r.ok) return setError(r.error);
       setSaved(v);
       toast.success("Settings saved.");
@@ -67,12 +73,12 @@ export function SettingsForm({ initial }: { initial: Values }) {
     <form onSubmit={(e) => { e.preventDefault(); if (dirty && !pending) save(); }} className="space-y-5 rounded-xl border bg-card p-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1">
-          <Label htmlFor="shiftStart">Shift start (HH:MM)</Label>
+          <Label htmlFor="shiftStart">{company ? "Come in by (HH:MM), later counts as late" : "Shift start (HH:MM)"}</Label>
           <Input id="shiftStart" value={v.shiftStart} onChange={(e) => set("shiftStart", e.target.value)} placeholder="09:30" />
         </div>
-        {NUMBERS.map((n) => (
+        {NUMBERS.filter(shown).map((n) => (
           <div key={n.key} className="space-y-1">
-            <Label htmlFor={n.key}>{n.label}</Label>
+            <Label htmlFor={n.key}>{wording(group, n.label)}</Label>
             <Input id={n.key} type="number" step="any" value={v[n.key] as number} onChange={(e) => set(n.key, Number(e.target.value) as never)} />
           </div>
         ))}
@@ -100,10 +106,10 @@ export function SettingsForm({ initial }: { initial: Values }) {
       )}
 
       <div className="space-y-2">
-        {SWITCHES.map((s) => (
+        {SWITCHES.filter(shown).map((s) => (
           <label key={s.key} className="flex items-center gap-2 text-sm">
             <input type="checkbox" className="size-4" checked={v[s.key] as boolean} onChange={(e) => set(s.key, e.target.checked as never)} />
-            {s.label}
+            {wording(group, s.label)}
           </label>
         ))}
       </div>

@@ -1,5 +1,6 @@
-import type { DayRow, MonthGrid } from "./admin-data";
+import type { DayRow, MonthGrid, NotYet } from "./admin-data";
 import { dayNotes, dayStatus } from "./format";
+import type { AttGroup } from "./groups";
 
 /**
  * One-way copy of attendance into a Google Sheet (docs/attendance-sheet-receiver.gs receives it).
@@ -9,20 +10,19 @@ import { dayNotes, dayStatus } from "./format";
 
 export const TODAY_HEADERS = ["Supervisor", "Site", "In", "Out", "Hours", "Status", "Notes"] as const;
 
-export type NotYet = { id: string; name: string; sites: string[] };
 /** `archive` rows are the permanent record: the receiver only appends them, and updates one only inside a short correction window. */
 export type SheetPayload = { today: string[][]; months: string[][]; archive: string[][]; asOf: string };
 
 /** The 7 shared columns of a checked-in day: Supervisor .. Notes (Today tab as is, All Records tab after the date). */
-const dayCells = (r: DayRow): string[] => [r.userName, r.siteName, r.inClock, r.outClock, r.workedText, dayStatus(r), dayNotes(r)];
+const dayCells = (r: DayRow, group: AttGroup): string[] => [r.userName, r.siteName, r.inClock, r.outClock, r.workedText, dayStatus(r, group), dayNotes(r, group)];
 
 /** All Records rows: Date first, then the same cells as Today. Only supervisors who have a day record (no "not come"). */
-export function archiveRows(rows: readonly DayRow[]): string[][] {
-  return rows.map((r) => [r.dateKey, ...dayCells(r)]);
+export function archiveRows(rows: readonly DayRow[], group: AttGroup = "SITE"): string[][] {
+  return rows.map((r) => [r.dateKey, ...dayCells(r, group)]);
 }
 
-export function todayRows(rows: readonly DayRow[], notYet: readonly NotYet[]): string[][] {
-  return [...rows.map(dayCells), ...notYet.map((s) => [s.name, s.sites.join(", "), "", "", "", "Not come", ""])];
+export function todayRows(rows: readonly DayRow[], notYet: readonly NotYet[], group: AttGroup = "SITE", onLeave: readonly (NotYet & { leave: string })[] = []): string[][] {
+  return [...rows.map((r) => dayCells(r, group)), ...onLeave.map((s) => [s.name, s.sites.join(", "), "", "", "", "On leave", s.leave]), ...notYet.map((s) => [s.name, s.sites.join(", "), "", "", "", "Not come", ""])];
 }
 
 /** Flat rows for the Data_Months tab: Month, Supervisor, Sites, day 1..31 (blank past month end), then the totals. */
@@ -42,8 +42,8 @@ export function monthRows(grids: readonly MonthGrid[]): string[][] {
 }
 
 /** `rows` = today's day records (Today tab); `recentRows` = day records of last month and this month (All Records tab). */
-export function buildSheetPayload(params: { rows: readonly DayRow[]; recentRows: readonly DayRow[]; notYet: readonly NotYet[]; grids: readonly MonthGrid[]; asOf: string }): SheetPayload {
-  return { today: todayRows(params.rows, params.notYet), months: monthRows(params.grids), archive: archiveRows(params.recentRows), asOf: params.asOf };
+export function buildSheetPayload(params: { rows: readonly DayRow[]; recentRows: readonly DayRow[]; notYet: readonly NotYet[]; grids: readonly MonthGrid[]; asOf: string; group?: AttGroup; onLeave?: readonly (NotYet & { leave: string })[] }): SheetPayload {
+  return { today: todayRows(params.rows, params.notYet, params.group, params.onLeave), months: monthRows(params.grids), archive: archiveRows(params.recentRows, params.group), asOf: params.asOf };
 }
 
 /** Current month first, then the one before it (the receiver freezes anything older). `todayKey` is an IST "YYYY-MM-DD". */
@@ -55,15 +55,21 @@ export function monthKeysFor(todayKey: string, back = 1): string[] {
   });
 }
 
-export function sheetSyncConfigured(): boolean {
-  return Boolean(process.env.SHEET_WEBHOOK_URL && process.env.SHEET_WEBHOOK_SECRET);
+/** Each group has its own Google Sheet (its own copy of the script), so a wrong setting can never write one group into the other's record. */
+const receiver = (group: AttGroup) =>
+  group === "COMPANY"
+    ? { url: process.env.COMPANY_SHEET_WEBHOOK_URL, secret: process.env.COMPANY_SHEET_WEBHOOK_SECRET }
+    : { url: process.env.SHEET_WEBHOOK_URL, secret: process.env.SHEET_WEBHOOK_SECRET };
+
+export function sheetSyncConfigured(group: AttGroup = "SITE"): boolean {
+  const { url, secret } = receiver(group);
+  return Boolean(url && secret);
 }
 
 /** POSTs the payload to the Apps Script web app. Throws if Google or the script says no. */
-export async function pushToSheet(payload: SheetPayload): Promise<void> {
-  const url = process.env.SHEET_WEBHOOK_URL;
-  const secret = process.env.SHEET_WEBHOOK_SECRET;
-  if (!url || !secret) throw new Error("SHEET_WEBHOOK_URL / SHEET_WEBHOOK_SECRET not configured");
+export async function pushToSheet(payload: SheetPayload, group: AttGroup = "SITE"): Promise<void> {
+  const { url, secret } = receiver(group);
+  if (!url || !secret) throw new Error(`${group === "COMPANY" ? "COMPANY_" : ""}SHEET_WEBHOOK_URL / SECRET not configured`);
 
   // Apps Script answers a POST with a redirect to the result; fetch follows it, the script has already run by then.
   const res = await fetch(url, {

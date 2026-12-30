@@ -21,6 +21,12 @@
 // Any long random string (32+ chars). The SAME value goes in the app's SHEET_WEBHOOK_SECRET.
 var SECRET = "PASTE-A-LONG-RANDOM-STRING-HERE";
 
+// false = the supervisors' sheet (the usual one). true = the separate sheet for company (office) employees:
+// other column names, leave codes, and no clock of its own (the supervisors' sheet already calls the site every hour for both).
+var COMPANY_SHEET = false;
+var PERSON = COMPANY_SHEET ? "Employee" : "Supervisor";
+var PLACE = COMPANY_SHEET ? "Office" : "Site";
+
 var SITE_URL = "https://fraterniti.one";
 var TICK_FROM_HOUR = 6;
 var TICK_TO_HOUR = 23;
@@ -31,12 +37,12 @@ var ARCHIVE = "All Records";
 var VIEW = "Month";
 var LEGEND = "Legend";
 
-var TODAY_HEADERS = ["Supervisor", "Site", "In", "Out", "Hours", "Status", "Notes"];
+var TODAY_HEADERS = [PERSON, PLACE, "In", "Out", "Hours", "Status", "Notes"];
 var TODAY_FIRST_ROW = 5;
 var DATA_COLS = 38; // Month, Supervisor, Sites, days 1-31, Present, Late, Absent, Needs checking
 var ARCHIVE_HEADERS = ["Date"].concat(TODAY_HEADERS);
 var CORRECTION_DAYS = 2; // an All Records row can be corrected this many days back, then it is frozen
-var BACKUP_PREFIX = "Attendance backup ";
+var BACKUP_PREFIX = COMPANY_SHEET ? "Company attendance backup " : "Attendance backup "; // must differ: each sheet trashes its own old copies by this name
 var BACKUPS_TO_KEEP = 8;
 
 // ---------------------------------------------------------------------------------------------
@@ -278,7 +284,7 @@ function headerRow_(range, headers) {
 
 function colourStatus_(sheet, a1) {
   var range = sheet.getRange(a1);
-  sheet.setConditionalFormatRules([["Done", "#c8e6c9"], ["On site", "#bbdefb"], ["Not come", "#ef9a9a"], ["No check out", "#ffcc80"], ["Needs checking", "#ffe082"], ["Rejected", "#e57373"]].map(function (p) {
+  sheet.setConditionalFormatRules([["Done", "#c8e6c9"], ["On site", "#bbdefb"], ["At work", "#bbdefb"], ["On leave", "#d1c4e9"], ["Not come", "#ef9a9a"], ["No check out", "#ffcc80"], ["Needs checking", "#ffe082"], ["Rejected", "#e57373"]].map(function (p) {
     return SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo(p[0]).setBackground(p[1]).setRanges([range]).build();
   }));
 }
@@ -334,7 +340,7 @@ function setup() {
 
   // --- Data_Months (month codes per supervisor; current + previous month can change, older months are frozen)
   var data = tab(DATA);
-  var head = ["Month", "Supervisor", "Sites"];
+  var head = ["Month", PERSON, PLACE + "s"];
   for (var d = 1; d <= 31; d++) head.push(String(d));
   head = head.concat(["Present days", "Late", "Absent", "Needs checking"]);
   data.getRange(1, 1, 1, DATA_COLS).setNumberFormat("@").setValues([head]).setFontWeight("bold").setBackground("#e8eaed");
@@ -344,7 +350,7 @@ function setup() {
   var legend = tab(LEGEND);
   legend.clear();
   legend.getRange("A1:B1").setValues([["Code", "Meaning"]]).setFontWeight("bold");
-  legend.getRange("A2:B10").setNumberFormat("@").setValues([
+  var codes = [
     ["P", "Present (full day)"],
     ["L", "Present, came late"],
     ["H", "Half day"],
@@ -354,7 +360,9 @@ function setup() {
     ["R", "Rejected by Admin"],
     ["…", "Day in progress"],
     ["–", "Sunday / holiday, no work"]
-  ]);
+  ];
+  if (COMPANY_SHEET) codes.push(["CL", "Casual leave"], ["SL", "Sick leave"], ["UL", "Unpaid leave"], ["WFH", "Work from home"], ["½…", "Half-day leave and no check in"]);
+  legend.getRange(2, 1, codes.length, 2).setNumberFormat("@").setValues(codes);
   legend.getRange("D1").setValue("Months (feeds the dropdown)").setFontWeight("bold");
   legend.getRange("D2").setFormula('=IFERROR(SORT(UNIQUE(FILTER(Data_Months!A2:A, Data_Months!A2:A<>"")), 1, FALSE), "")');
 
@@ -373,7 +381,7 @@ function setup() {
   view.getRange("B2").setFormula("=Today!B2");
 
   // Weekday row (row 3) and day-number row (row 4); weekday blank past month end.
-  var dayHead = ["Supervisor", "Site"];
+  var dayHead = [PERSON, PLACE];
   for (var i = 1; i <= 31; i++) dayHead.push(i);
   dayHead = dayHead.concat(["Present days", "Late", "Absent", "Needs checking"]);
   view.getRange(4, 1, 1, dayHead.length).setValues([dayHead]).setFontWeight("bold").setBackground("#e8eaed").setHorizontalAlignment("center");
@@ -383,7 +391,7 @@ function setup() {
     );
   }
   view.getRange(3, 3, 1, 31).setFontColor("#666666").setHorizontalAlignment("center").setFontSize(9);
-  view.getRange("G1").setValue("P present, L late, H half day, S short day, A absent, N no check out, R rejected, – Sunday/holiday").setFontColor("#666666").setFontSize(9);
+  view.getRange("G1").setValue("P present, L late, H half day, S short day, A absent, N no check out, R rejected, – Sunday/holiday" + (COMPANY_SHEET ? ", CL/SL/UL casual/sick/unpaid leave, WFH work from home, ½ half day" : "")).setFontColor("#666666").setFontSize(9);
   // Only people with at least one marked day that month, so the calendar has no empty rows.
   view.getRange("A5").setFormula('=IFERROR(FILTER({Data_Months!B2:C, Data_Months!D2:AL}, Data_Months!A2:A=$B$1, BYROW(Data_Months!D2:AH, LAMBDA(r, COUNTIF(r, "?*")>0))), "No data for this month")');
   view.getRange("C5:AG").setHorizontalAlignment("center");
@@ -396,7 +404,7 @@ function setup() {
   // Colour the codes.
   var grid = view.getRange("C5:AG200");
   var rules = [];
-  [["P", "#c8e6c9"], ["L", "#ffe082"], ["H", "#fff59d"], ["S", "#ffcc80"], ["A", "#ef9a9a"], ["N", "#ce93d8"], ["R", "#e57373"], ["–", "#eeeeee"]].forEach(function (p) {
+  [["P", "#c8e6c9"], ["L", "#ffe082"], ["H", "#fff59d"], ["S", "#ffcc80"], ["A", "#ef9a9a"], ["N", "#ce93d8"], ["R", "#e57373"], ["–", "#eeeeee"], ["CL", "#d1c4e9"], ["SL", "#d1c4e9"], ["UL", "#d1c4e9"], ["½CL", "#d1c4e9"], ["½SL", "#d1c4e9"], ["½UL", "#d1c4e9"], ["WFH", "#b2dfdb"], ["½WFH", "#b2dfdb"]].forEach(function (p) {
     rules.push(SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo(p[0]).setBackground(p[1]).setRanges([grid]).build());
   });
   view.setConditionalFormatRules(rules);
@@ -406,7 +414,7 @@ function setup() {
     if (t.getHandlerFunction() === "weeklyBackup" || t.getHandlerFunction() === "tick") ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger("weeklyBackup").timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(3).inTimezone("Asia/Kolkata").create();
-  ScriptApp.newTrigger("tick").timeBased().everyMinutes(5).create();
+  if (!COMPANY_SHEET) ScriptApp.newTrigger("tick").timeBased().everyMinutes(5).create();
 
   // --- Order and visibility: the three tabs people read come first, helpers are hidden (not deleted).
   [today, view, archive].forEach(function (sheet, i) {

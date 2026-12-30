@@ -14,7 +14,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { ROLE_LABELS } from "@/lib/format";
-import { canSeeModule, type AppModule } from "@/lib/role-access";
+import { attendanceHome, canSeeModule, isAttendancePath, type AppModule } from "@/lib/role-access";
 import type { Role } from "@prisma/client";
 
 type NavItem = { label: string; href: string | null; module: AppModule };
@@ -63,9 +63,23 @@ function AccountMenuItems({ role }: { role: Role }) {
   );
 }
 
-export function AppSidebar({ name, role }: { name: string; role: Role }) {
+export function AppSidebar({
+  name,
+  role,
+  companyAttendance = false,
+  onlyAttendance = false,
+}: {
+  name: string;
+  role: Role;
+  /** Switched ON as a company employee (adds Attendance to the menu). */
+  companyAttendance?: boolean;
+  /** Show nothing but Attendance (see seesOnlyAttendance). */
+  onlyAttendance?: boolean;
+}) {
   const pathname = usePathname();
-  const navItems = NAV_ITEMS.filter((item) => canSeeModule(role, item.module));
+  const navItems = NAV_ITEMS.filter((item) => canSeeModule(role, item.module, companyAttendance) && (!onlyAttendance || item.module === "attendance")).map((item) =>
+    item.module === "attendance" ? { ...item, href: attendanceHome({ role, companyAttendance }) } : item
+  );
 
   return (
     <>
@@ -96,7 +110,7 @@ export function AppSidebar({ name, role }: { name: string; role: Role }) {
               );
             }
 
-            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+            const active = item.module === "attendance" ? isAttendancePath(pathname) : pathname === item.href || pathname.startsWith(`${item.href}/`);
 
             return (
               <Link
@@ -167,7 +181,7 @@ export function AppSidebar({ name, role }: { name: string; role: Role }) {
               );
             }
 
-            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+            const active = item.module === "attendance" ? isAttendancePath(pathname) : pathname === item.href || pathname.startsWith(`${item.href}/`);
 
             return (
               <Link

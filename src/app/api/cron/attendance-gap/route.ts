@@ -19,7 +19,9 @@ export async function GET(request: NextRequest) {
 
   await ensureDbAwake();
   try {
-    return NextResponse.json({ ok: true, ...(await sendGapAlerts()) });
+    const site = await sendGapAlerts();
+    const company = await sendGapAlerts(new Date(), "COMPANY");
+    return NextResponse.json({ ok: true, ...site, company });
   } catch (e) {
     console.error("[attendance] gap alert email failed", e);
     return NextResponse.json({ ok: false, error: "email failed" }, { status: 502 });

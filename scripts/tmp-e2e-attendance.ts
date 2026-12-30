@@ -10,6 +10,7 @@ import { recordAttendanceEvent, type RecordInput } from "@/lib/attendance/record
 import { closeForgottenDays } from "@/lib/attendance/close-days";
 import { approveDay, manualEntry, rejectDay, resetPhone } from "@/lib/attendance/admin-store";
 import { getMonthGrid, getReviewQueue, getWorkersReport } from "@/lib/attendance/admin-data";
+import { PRESENCE_CHECKS_ENABLED } from "@/lib/attendance/settings-shape";
 import { purgeOldPhotos } from "@/lib/attendance/retention";
 import { addHoliday, removeHoliday } from "@/lib/attendance/admin-store";
 import { addWorker, markAllPresent, markWorker, setWorkerActive, updateWorker } from "@/lib/attendance/worker-store";
@@ -18,6 +19,8 @@ const USERNAMES = ["9000000001", "9000000002", "9000000003", "9000000009"];
 const SITE_KEY = "TMP-ATT-SITE";
 const GEO = { lat: 26.8467, lng: 80.9462 };
 let failures = 0;
+/** Presence checks can be switched off in the code (settings-shape.ts); their expectations only count while they are on. */
+const presenceCheck: typeof check = (name, ok, extra) => (PRESENCE_CHECKS_ENABLED ? check(name, ok, extra) : console.log(`SKIP  ${name} (presence checks are off)`));
 const check = (name: string, ok: boolean, extra?: unknown) => {
   if (!ok) failures++;
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : "  -> " + JSON.stringify(extra)}`);
@@ -38,7 +41,7 @@ async function main() {
   const site = await db.site.create({ data: { sourceKey: SITE_KEY, name: "TMP ATT SITE", attGeo: { create: { ...GEO, radiusM: 200, setByName: "tmp" } } } });
   const other = await db.site.create({ data: { sourceKey: SITE_KEY + "-2", name: "TMP ATT SITE 2" } });
   const [a, b, c, adm] = await Promise.all(
-    USERNAMES.map((u, i) => db.user.create({ data: { name: `TMP ATT ${i}`, email: `${u}@supervisor.invalid`, username: u, role: i === 3 ? "ADMIN" : "SITE_SUPERVISOR", attSites: i < 2 ? { create: { siteId: site.id } } : undefined } })),
+    USERNAMES.map((u, i) => db.user.create({ data: { createdAt: new Date("2026-12-01T00:00:00Z"), name: `TMP ATT ${i}`, email: `${u}@supervisor.invalid`, username: u, role: i === 3 ? "ADMIN" : "SITE_SUPERVISOR", attSites: i < 2 ? { create: { siteId: site.id } } : undefined } })),
   );
   await db.attSupervisorSite.create({ data: { userId: a.id, siteId: other.id } });
 
@@ -97,18 +100,18 @@ async function main() {
   check("presence outside a window refused", !r.ok && r.code === "NO_WINDOW", r);
   r = await recordAttendanceEvent(base({ type: "PRESENCE", now: t("2026-12-16T07:00:00Z"), siteId: other.id })); // 12:30, phone says other site
   const pe = r.ok ? await db.attEvent.findUnique({ where: { id: r.eventId } }) : null;
-  check("presence in window ok, windowIndex 0, always the day's site", r.ok && pe?.windowIndex === 0 && pe.siteId === site.id, pe);
+  presenceCheck("presence in window ok, windowIndex 0, always the day's site", r.ok && pe?.windowIndex === 0 && pe.siteId === site.id, pe);
   r = await recordAttendanceEvent(base({ type: "PRESENCE", now: t("2026-12-16T07:10:00Z") }));
-  check("second presence in the same window refused", !r.ok && r.code === "PRESENCE_DONE", r);
+  presenceCheck("second presence in the same window refused", !r.ok && r.code === "PRESENCE_DONE", r);
   r = await recordAttendanceEvent(base({ type: "CHECK_OUT", now: t("2026-12-16T12:00:00Z") })); // 17:30 IST, 2nd window missed
   const d16 = await db.attDay.findUnique({ where: { userId_date: { userId: a.id, date: new Date("2026-12-16T00:00:00Z") } } });
-  check("checkout with a missed window: flag + PENDING", r.ok && r.flags.includes("Missed presence check") && d16?.reviewStatus === "PENDING", { r, d16 });
+  presenceCheck("checkout with a missed window: flag + PENDING", r.ok && r.flags.includes("Missed presence check") && d16?.reviewStatus === "PENDING", { r, d16 });
 
   await recordAttendanceEvent(base({ now: t("2026-12-17T04:10:00Z") }));
   await recordAttendanceEvent(base({ type: "PRESENCE", now: t("2026-12-17T07:00:00Z") }));
   r = await recordAttendanceEvent(base({ type: "PRESENCE", now: t("2026-12-17T10:30:00Z") })); // 16:00 IST
   const pe2 = r.ok ? await db.attEvent.findUnique({ where: { id: r.eventId } }) : null;
-  check("second window gets windowIndex 1", r.ok && pe2?.windowIndex === 1, pe2);
+  presenceCheck("second window gets windowIndex 1", r.ok && pe2?.windowIndex === 1, pe2);
   r = await recordAttendanceEvent(base({ type: "CHECK_OUT", now: t("2026-12-17T12:30:00Z") })); // 18:00
   const d17 = await db.attDay.findUnique({ where: { userId_date: { userId: a.id, date: new Date("2026-12-17T00:00:00Z") } } });
   check("clean day with both presence checks: no flags, review OK", r.ok && r.flags.length === 0 && d17?.reviewStatus === "OK", { r, d17 });

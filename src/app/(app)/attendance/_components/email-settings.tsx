@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { addEmails } from "@/lib/attendance/email-list";
 import { hourLabel } from "@/lib/attendance/format";
+import { wording, type AttGroup } from "@/lib/attendance/groups";
 import type { MailCard } from "@/lib/attendance/input";
 import { FIRST_MAIL_HOUR, LAST_MAIL_HOUR } from "@/lib/attendance/mail-schedule";
 import { saveAttendanceMailSettings, sendAttendanceTestMail } from "../actions";
@@ -45,11 +46,12 @@ type CardProps<T> = {
   /** The address list field, for the cards that have one. */
   emails?: { key: keyof T; label: string; placeholder: string };
   myEmail: string;
+  group: AttGroup;
   children?: (v: T, set: (patch: Partial<T>) => void) => ReactNode;
 };
 
 /** One email: its own values, its own Save (only this card's fields are written) and its own test button. */
-function MailCardForm<T extends Partial<MailValues>>({ card, title, initial, enabledKey, emails, myEmail, children }: CardProps<T>) {
+function MailCardForm<T extends Partial<MailValues>>({ card, title, initial, enabledKey, emails, myEmail, group, children }: CardProps<T>) {
   const [saved, setSaved] = useState(initial);
   const [v, setV] = useState(initial);
   const [draft, setDraft] = useState("");
@@ -70,7 +72,7 @@ function MailCardForm<T extends Partial<MailValues>>({ card, title, initial, ena
       setDraft("");
     }
     startTransition(async () => {
-      const r = await saveAttendanceMailSettings(card, next);
+      const r = await saveAttendanceMailSettings(card, next, group);
       if (!r.ok) return setError(r.error);
       setSaved(next);
       toast.success("Saved.");
@@ -80,7 +82,7 @@ function MailCardForm<T extends Partial<MailValues>>({ card, title, initial, ena
   function sendTest() {
     setError(null);
     startTransition(async () => {
-      const r = await sendAttendanceTestMail(card);
+      const r = await sendAttendanceTestMail(card, group);
       if (!r.ok) return setError(r.error);
       toast.success(`Test email sent to ${myEmail}.`);
     });
@@ -113,7 +115,7 @@ function MailCardForm<T extends Partial<MailValues>>({ card, title, initial, ena
   );
 }
 
-export function EmailSettings({ initial, myEmail, noEmailNames }: { initial: MailValues; myEmail: string; noEmailNames: string[] }) {
+export function EmailSettings({ initial, myEmail, noEmailNames, group = "SITE" }: { initial: MailValues; myEmail: string; noEmailNames: string[]; group?: AttGroup }) {
   return (
     <section className="space-y-3 rounded-xl border bg-card p-4">
       <h2 className="text-sm font-medium">Emails</h2>
@@ -124,15 +126,17 @@ export function EmailSettings({ initial, myEmail, noEmailNames }: { initial: Mai
         enabledKey="summaryEnabled"
         emails={{ key: "summaryEmails", label: "Send to (press comma or Enter after each address; empty = nobody)", placeholder: "owner@fraterniti.co.in" }}
         myEmail={myEmail}
+        group={group}
       >
         {(v, set) => <HourSelect id="summaryHour" label="Send at" value={v.summaryHour} onChange={(summaryHour) => set({ summaryHour })} />}
       </MailCardForm>
       <MailCardForm
         card="REMINDERS"
-        title="Reminders to supervisors who have not checked in / out yet"
+        title={wording(group, "Reminders to supervisors who have not checked in / out yet")}
         initial={{ remindersEnabled: initial.remindersEnabled, checkInReminderHour: initial.checkInReminderHour, checkOutReminderHour: initial.checkOutReminderHour }}
         enabledKey="remindersEnabled"
         myEmail={myEmail}
+        group={group}
       >
         {(v, set) => (
           <>
@@ -152,6 +156,7 @@ export function EmailSettings({ initial, myEmail, noEmailNames }: { initial: Mai
         enabledKey="accountsReportEnabled"
         emails={{ key: "accountsEmails", label: "Send to (press comma or Enter after each address)", placeholder: "accounts@fraterniti.co.in" }}
         myEmail={myEmail}
+        group={group}
       />
     </section>
   );

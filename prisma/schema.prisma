@@ -94,31 +94,38 @@ enum PasswordResetPurpose {
 // ---------------------------------------------------------------------------
 
 model User {
-  id                  String    @id @default(cuid())
-  name                String
-  email               String    @unique
+  id                     String    @id @default(cuid())
+  name                   String
+  email                  String    @unique
   /// Optional alternate login identifier, set by an admin at account-creation
   /// time (or seeded directly). Lowercase, unique — see login().
-  username            String?   @unique
+  username               String?   @unique
   /// Nullable: an admin-created user (see PasswordResetToken, purpose
   /// INVITE) starts with no password until they follow their setup link.
   /// login() treats a null hash the same as a wrong password — no separate
   /// error message — so this doesn't become a way to enumerate which emails
   /// exist in the system.
-  passwordHash        String?
-  loginFailedAttempts Int       @default(0)
-  loginLockedUntil    DateTime?
-  role                Role
-  isActive            Boolean   @default(true)
+  passwordHash           String?
+  loginFailedAttempts    Int       @default(0)
+  loginLockedUntil       DateTime?
+  role                   Role
+  isActive               Boolean   @default(true)
   /// Attendance device lock (docs/attendance-plan.md section 6): the one phone a supervisor may use.
-  deviceId            String?
-  deviceBoundAt       DateTime?
+  deviceId               String?
+  deviceBoundAt          DateTime?
   /// A supervisor used only for trying things out: never in the Google Sheet, emails or exports; hidden on Attendance pages unless "Show test" is on.
-  isTestSupervisor    Boolean   @default(false)
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  isTestSupervisor       Boolean   @default(false)
+  /// Company Attendance (office employees) is ON for this person. Any role except SITE_SUPERVISOR; switched by Admin in Attendance > Company > Employees.
+  companyAttendance      Boolean   @default(false)
+  /// When it was last switched ON / OFF: days outside are never counted as absent.
+  companyAttendanceSince DateTime?
+  companyAttendanceEnded DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
   attSites                     AttSupervisorSite[]
+  attOffices                   AttEmployeeOffice[]
+  attLeaves                    AttLeave[]
   attDays                      AttDay[]
   sessions                     Session[]
   passwordResetTokens          PasswordResetToken[]
@@ -1794,6 +1801,31 @@ enum AttMark {
   ABSENT
 }
 
+/// Which attendance a row belongs to: site supervisors or company (office) employees. The two are never mixed on a page, mail or export.
+enum AttGroup {
+  SITE
+  COMPANY
+}
+
+enum AttLeaveType {
+  CASUAL
+  SICK
+  UNPAID
+  WFH
+}
+
+enum AttLeaveHalf {
+  FIRST
+  SECOND
+}
+
+enum AttLeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
 /// GPS point of a site, set by Admin standing on the site. Kept apart from Site so Site BOQ / Tracker are untouched.
 model AttSiteGeo {
   siteId    String   @id
@@ -1807,7 +1839,8 @@ model AttSiteGeo {
   setAt     DateTime @default(now())
 }
 
-/// A saved place that is not a site (office, warehouse ...). Only used to name where a tracked supervisor is ("At Head Office").
+/// A saved place that is not a site (office, warehouse ...). Names where a tracked person is ("At Head Office"); with `isOffice` it is
+/// also a place company employees check in at.
 model AttPlace {
   id        String   @id @default(cuid())
   name      String   @unique
@@ -1820,6 +1853,22 @@ model AttPlace {
   setByName String
   setAt     DateTime @default(now())
   createdAt DateTime @default(now())
+  isOffice  Boolean  @default(false)
+
+  employees AttEmployeeOffice[]
+  days      AttDay[]
+}
+
+/// Which offices a company employee may check in at (the company version of AttSupervisorSite).
+model AttEmployeeOffice {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  officeId  String
+  office    AttPlace @relation(fields: [officeId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([userId, officeId])
+  @@index([officeId])
 }
 
 model AttSupervisorSite {
@@ -1833,26 +1882,29 @@ model AttSupervisorSite {
   @@index([siteId])
 }
 
-/// One row per supervisor per local date.
+/// One row per person per local date. SITE rows have a siteId, COMPANY rows an officeId (DB check AttDay_place_check).
 model AttDay {
-  id           String          @id @default(cuid())
-  userId       String
-  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  siteId       String
-  site         Site            @relation(fields: [siteId], references: [id], onDelete: Restrict)
-  date         DateTime        @db.Date
-  checkInAt    DateTime?
-  checkOutAt   DateTime?
-  status       AttDayStatus    @default(OPEN)
-  hoursWorked  Float?
-  late         Boolean         @default(false)
-  holidayWork  Boolean         @default(false)
-  dayType      AttDayType?
-  reviewStatus AttReviewStatus @default(OK)
-  reviewedById String?
-  reviewedBy   String?
-  reviewedAt   DateTime?
-  reviewReason String?
+  id                String          @id @default(cuid())
+  userId            String
+  user              User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group             AttGroup        @default(SITE)
+  siteId            String?
+  site              Site?           @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  officeId          String?
+  office            AttPlace?       @relation(fields: [officeId], references: [id], onDelete: Restrict)
+  date              DateTime        @db.Date
+  checkInAt         DateTime?
+  checkOutAt        DateTime?
+  status            AttDayStatus    @default(OPEN)
+  hoursWorked       Float?
+  late              Boolean         @default(false)
+  holidayWork       Boolean         @default(false)
+  dayType           AttDayType?
+  reviewStatus      AttReviewStatus @default(OK)
+  reviewedById      String?
+  reviewedBy        String?
+  reviewedAt        DateTime?
+  reviewReason      String?
   /// Live tracking (see HANDOFF-live-tracking.md). Latest point, so Today / Live Map never scan the breadcrumbs.
   lastLat           Float?
   lastLng           Float?
@@ -1860,24 +1912,27 @@ model AttDay {
   lastDistanceM     Float?
   lastPingAt        DateTime?
   /// sha256 of the phone's tracking token (issued at Check In, cleared at Check Out / day close). Never the token itself.
-  trackingTokenHash String?   @unique
+  trackingTokenHash String?         @unique
   /// When the "no signal for N minutes" alert was last sent for this day (also shows the "Tracking gap" flag).
   gapAlertedAt      DateTime?
-  fakeGpsSeen       Boolean   @default(false)
+  fakeGpsSeen       Boolean         @default(false)
   /// What the phone says about itself (see HANDOFF-live-tracking.md): lets the Admin see WHY a tracked supervisor shows no points.
   trackerFixAt      DateTime?
   trackerDiag       String?
   trackerDiagAt     DateTime?
   trackerAppVersion String?
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
 
   events AttEvent[]
   pings  AttLocationPing[]
 
   @@unique([userId, date])
   @@index([siteId, date])
+  @@index([officeId, date])
+  @@index([group, date])
   @@index([date])
+  @@index([group, reviewStatus])
   @@index([reviewStatus])
 }
 
@@ -1893,6 +1948,7 @@ model AttEvent {
   lng               Float?
   accuracyM         Float?
   distanceFromSiteM Float?
+  /// The site id, or the AttPlace id of the office for a COMPANY day.
   siteId            String
   /// B2 object key (private bucket, presigned on read). Nulled by the retention job.
   photoKey          String?
@@ -1959,33 +2015,59 @@ model AttWorkerMark {
 }
 
 model AttHoliday {
-  date  DateTime @id @db.Date
+  group AttGroup @default(SITE)
+  date  DateTime @db.Date
   label String
+
+  @@id([group, date])
 }
 
-/// Single row (id "default"). Values per docs/attendance-plan.md section 3.
+/// A company employee's leave (or work from home). Dates are inclusive IST dates; Sundays and holidays inside are not counted.
+model AttLeave {
+  id           String         @id @default(cuid())
+  userId       String
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type         AttLeaveType
+  fromDate     DateTime       @db.Date
+  toDate       DateTime       @db.Date
+  /// Only for a single-day leave: which half is off. Null = full day(s).
+  half         AttLeaveHalf?
+  reason       String
+  status       AttLeaveStatus @default(PENDING)
+  decidedById  String?
+  decidedBy    String?
+  decidedAt    DateTime?
+  decisionNote String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([userId, fromDate])
+  @@index([status, fromDate])
+}
+
+/// One row per group: "default" = site supervisors, "company" = office employees. Values per docs/attendance-plan.md section 3.
 model AttSetting {
-  id                   String   @id @default("default")
-  shiftStart           String   @default("09:30")
-  lateAfterMinutes     Int      @default(0)
-  halfDayMinHours      Float    @default(4)
-  fullDayMinHours      Float    @default(7)
-  radiusDefaultM       Int      @default(200)
-  weakGpsAccuracyM     Int      @default(100)
-  selfieRequired       Boolean  @default(true)
+  id                      String    @id @default("default")
+  shiftStart              String    @default("09:30")
+  lateAfterMinutes        Int       @default(0)
+  halfDayMinHours         Float     @default(4)
+  fullDayMinHours         Float     @default(7)
+  radiusDefaultM          Int       @default(200)
+  weakGpsAccuracyM        Int       @default(100)
+  selfieRequired          Boolean   @default(true)
   /// [{ "start": "12:00", "end": "13:30" }, ...] in IST.
-  presenceWindows      Json     @default("[{\"start\":\"12:00\",\"end\":\"13:30\"},{\"start\":\"15:30\",\"end\":\"17:00\"}]")
-  photoRetentionDays   Int      @default(90)
-  deviceLock           Boolean  @default(true)
-  allowWithoutLocation Boolean  @default(false)
-  adminCanMark         Boolean  @default(false)
+  presenceWindows         Json      @default("[{\"start\":\"12:00\",\"end\":\"13:30\"},{\"start\":\"15:30\",\"end\":\"17:00\"}]")
+  photoRetentionDays      Int       @default(90)
+  deviceLock              Boolean   @default(true)
+  allowWithoutLocation    Boolean   @default(false)
+  adminCanMark            Boolean   @default(false)
   /// Who gets the nightly attendance summary email (empty = nobody).
-  summaryEmails        String[] @default([])
+  summaryEmails           String[]  @default([])
   /// IST date the last summary was sent for, so a cron retry never sends it twice.
-  lastSummaryFor       DateTime? @db.Date
-  summaryEnabled       Boolean  @default(true)
+  lastSummaryFor          DateTime? @db.Date
+  summaryEnabled          Boolean   @default(true)
   /// IST hour (6-23) from which the mail is due. The clock is the Google Sheet script (docs/attendance-sheet-receiver.gs, tick()).
-  summaryHour          Int      @default(22)
+  summaryHour             Int       @default(22)
   /// Check In / Check Out reminder emails to supervisors who have not done it yet.
   remindersEnabled        Boolean   @default(true)
   checkInReminderHour     Int       @default(8)
@@ -1998,8 +2080,8 @@ model AttSetting {
   /// First day of the last month that was reported.
   lastAccountsReportFor   DateTime? @db.Date
   /// Live location tracking from Check In to Check Out (APK only). OFF by default so deploying the code changes nothing.
-  liveTrackingEnabled     Boolean @default(false)
-  signalGapFlagMinutes    Int     @default(20)
-  breadcrumbRetentionDays Int     @default(30)
-  updatedAt            DateTime @updatedAt
+  liveTrackingEnabled     Boolean   @default(false)
+  signalGapFlagMinutes    Int       @default(20)
+  breadcrumbRetentionDays Int       @default(30)
+  updatedAt               DateTime  @updatedAt
 }

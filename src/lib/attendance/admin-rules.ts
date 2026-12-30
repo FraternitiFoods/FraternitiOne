@@ -48,8 +48,10 @@ export function monthCell(params: {
   off: boolean;
   /** IST date the supervisor's account was created. Days before it are not theirs: blank, never "Absent". */
   joinedKey?: string;
+  /** IST date the person was switched off (company only). Later days are blank too. */
+  leftKey?: string;
 }): MonthCode {
-  const { day, dateKey, todayKey, off, joinedKey } = params;
+  const { day, dateKey, todayKey, off, joinedKey, leftKey } = params;
   if (day) {
     if (day.reviewStatus === "REJECTED") return "R";
     if (day.status === "NO_CHECKOUT") return "N";
@@ -63,14 +65,15 @@ export function monthCell(params: {
   }
   if (dateKey > todayKey) return "";
   if (joinedKey && dateKey < joinedKey) return "";
+  if (leftKey && dateKey >= leftKey) return "";
   if (off) return "–";
   return dateKey === todayKey ? "" : "A";
 }
 
 /** Hover text of one month cell: hours on the first line, in/out on the second. "" when there was no check in. */
-export function monthTip(day: { status: string; checkInAt: Date | null; checkOutAt: Date | null; hoursWorked: number | null } | null): string {
+export function monthTip(day: { status: string; checkInAt: Date | null; checkOutAt: Date | null; hoursWorked: number | null } | null, stillIn = "Still on site"): string {
   if (!day?.checkInAt) return "";
-  const first = day.checkOutAt && day.hoursWorked !== null ? formatHours(day.hoursWorked) : day.status === "OPEN" ? "Still on site" : "No check out";
+  const first = day.checkOutAt && day.hoursWorked !== null ? formatHours(day.hoursWorked) : day.status === "OPEN" ? stillIn : "No check out";
   return `${first}\nIn ${clock12(day.checkInAt)}${day.checkOutAt ? `, Out ${clock12(day.checkOutAt)}` : ""}`;
 }
 

@@ -17,6 +17,7 @@ const call = (auth?: string) => GET(new Request("https://x.test/api/cron/attenda
 beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.unstubAllEnvs();
   vi.stubEnv("SHEET_WEBHOOK_SECRET", "s3cret");
   vi.useFakeTimers({ now: new Date("2026-12-29T22:01:00+05:30"), toFake: ["Date"] });
   m.due.mockReturnValue([]);
@@ -34,8 +35,24 @@ describe("attendance tick", () => {
   it("sends what is due for the Indian date, then refreshes the sheet", async () => {
     m.due.mockReturnValue(["SUMMARY"]);
     expect((await call("Bearer s3cret")).status).toBe(200);
-    expect(m.summary).toHaveBeenCalledWith("2026-12-29");
-    expect(m.sheet).toHaveBeenCalledTimes(1);
+    expect(m.summary.mock.calls).toEqual([["2026-12-29", "SITE"], ["2026-12-29", "COMPANY"]]); // supervisors first
+    expect(m.sheet).toHaveBeenCalledTimes(1); // the company sheet is not configured here
+  });
+
+  it("each side follows its own settings and its own holidays", async () => {
+    m.holiday.mockImplementation(async (q: { where: { group_date: { group: string } } }) => (q.where.group_date.group === "COMPANY" ? { date: new Date() } : null));
+    await call("Bearer s3cret");
+    expect(m.due.mock.calls.map((c) => c[2])).toEqual([false, true]);
+  });
+
+  it("pushes the company sheet too once it is configured; its failure never makes the supervisors' tick repeat", async () => {
+    vi.stubEnv("COMPANY_SHEET_WEBHOOK_URL", "https://sheet.test");
+    vi.stubEnv("COMPANY_SHEET_WEBHOOK_SECRET", "other");
+    m.sheet.mockImplementation(async (_now: Date, group: string) => {
+      if (group === "COMPANY") throw new Error("down");
+    });
+    expect((await call("Bearer s3cret")).status).toBe(200);
+    expect(m.sheet.mock.calls.map((c) => c[1])).toEqual(["SITE", "COMPANY"]);
   });
 
   it("a failed mail does not stop the sheet, and answers 502 so the script retries", async () => {

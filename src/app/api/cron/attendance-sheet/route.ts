@@ -24,7 +24,9 @@ export async function GET(request: NextRequest) {
 
   await ensureDbAwake();
   try {
-    return NextResponse.json({ ok: true, ...(await pushAttendanceSheet()) });
+    const now = new Date();
+    const [site, company] = await Promise.all([pushAttendanceSheet(now), sheetSyncConfigured("COMPANY") ? pushAttendanceSheet(now, "COMPANY") : null]);
+    return NextResponse.json({ ok: true, ...site, company });
   } catch (e) {
     console.error("[attendance] sheet sync failed", e);
     return NextResponse.json({ ok: false, error: "sheet sync failed" }, { status: 502 });

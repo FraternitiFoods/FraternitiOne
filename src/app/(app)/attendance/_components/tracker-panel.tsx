@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Check, Circle } from "lucide-react";
 import { acceptTrackingConsent } from "../actions";
 import { isApk, nativeTracker, startTracking, type TrackerInfo, type TrackerPermissions, type TrackerStatus } from "@/lib/attendance/native-tracker";
 import { autostartHelp, isOutdated, isStepDone, needsAutostartStep, nextStep, trackerHealthLine, type SetupStepKey } from "@/lib/attendance/tracker-setup";
+import type { AttGroup } from "@/lib/attendance/groups";
 
 type Props = {
   /** Live tracking is ON in Settings and this user is a tracked supervisor. */
@@ -13,9 +14,11 @@ type Props = {
   checkedIn: boolean;
   /** Tells the home screen whether Check In may go ahead. */
   onReady: (ready: boolean) => void;
+  /** COMPANY: the employee screen, in English only. */
+  group?: AttGroup;
 };
 
-const CONSENT_KEY = "fo_trk_consent";
+const CONSENT_KEY: Record<AttGroup, string> = { SITE: "fo_trk_consent", COMPANY: "fo_trk_consent_company" };
 const AUTOSTART_KEY = "fo_trk_autostart";
 /** Status refresh while everything is set up (the banner only needs a rough picture); faster only while setup is incomplete. */
 const IDLE_REFRESH_MS = 15_000;
@@ -118,7 +121,10 @@ async function waitForStep(step: SetupStepKey): Promise<boolean> {
  * popups come one after another (the supervisor only taps Allow), an extra step on phone brands with their own battery killer, a
  * "Live tracking ON" banner while checked in, and a quiet self-repair if the service stopped.
  */
-export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
+export function TrackerPanel({ tracked, checkedIn, onReady, group = "SITE" }: Props) {
+  const company = group === "COMPANY";
+  /** Supervisors: Hinglish with small English below. Employees: English only. */
+  const say = (hi: ReactNode, en: ReactNode, small = "text-xs font-normal") => (company ? en : <>{hi}<span className={`block ${small}`}>{en}</span></>);
   // null while rendering on the server (no window), then true/false in the browser: avoids a hydration mismatch.
   const apk = useSyncExternalStore(
     () => () => undefined,
@@ -132,7 +138,7 @@ export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
   // null = still asking, false = an older app build that does not know this call.
   const [info, setInfo] = useState<TrackerInfo | false | null>(null);
   const [outdated, setOutdated] = useState(false);
-  const [consent, setConsent] = useState(() => readFlag(CONSENT_KEY));
+  const [consent, setConsent] = useState(() => readFlag(CONSENT_KEY[group]));
   const [autostartDone, setAutostartDone] = useState(() => readFlag(AUTOSTART_KEY));
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState<SetupStepKey | null>(null);
@@ -306,8 +312,12 @@ export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
   if (apk === false) {
     return (
       <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-900" role="status">
-        <div className="text-lg font-semibold">Ye app se hi chalega</div>
-        <div className="text-sm">Live tracking ON hai. Check In ke liye &quot;Fraterniti Tracker&quot; app kholo. Live tracking is ON: please use the Fraterniti Tracker app to check in.</div>
+        <div className="text-lg font-semibold">{company ? "Please use the app" : "Ye app se hi chalega"}</div>
+        <div className="text-sm">
+          {!company && <>Live tracking ON hai. Check In ke liye &quot;Fraterniti Tracker&quot; app kholo. </>}
+          Live tracking is ON: please use the Fraterniti Tracker app to check in.
+          {company && <> <a href="/app" className="font-medium underline">Get the Android app</a></>}
+        </div>
       </div>
     );
   }
@@ -317,19 +327,18 @@ export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
     return (
       <div className="rounded-2xl border border-sky-300 bg-sky-50 p-4 text-sky-950" role="status">
         <div className="text-lg font-semibold">Live location tracking</div>
-        <p className="mt-1 text-sm">Check In se Check Out tak aapki location record hoti hai, app band hone par bhi, aur Admin ko dikhti hai. Check Out karte hi band ho jati hai.</p>
-        <p className="mt-1 text-xs text-sky-900/80">Your location is recorded from Check In until Check Out, even with the app closed, and is visible to Admin. It stops at Check Out.</p>
+        {!company && <p className="mt-1 text-sm">Check In se Check Out tak aapki location record hoti hai, app band hone par bhi, aur Admin ko dikhti hai. Check Out karte hi band ho jati hai.</p>}
+        <p className={company ? "mt-1 text-sm" : "mt-1 text-xs text-sky-900/80"}>Your location is recorded from Check In until Check Out, even with the app closed, and is visible to Admin{company ? " and Management" : ""}. It stops at Check Out.</p>
         <button
           type="button"
           onClick={() => {
-            writeFlag(CONSENT_KEY);
+            writeFlag(CONSENT_KEY[group]);
             setConsent(true);
             void acceptTrackingConsent();
           }}
           className="mt-4 min-h-14 w-full rounded-2xl bg-sky-700 px-4 text-lg font-semibold text-white"
         >
-          Samajh gaya
-          <span className="block text-xs font-normal">I understand</span>
+          {say("Samajh gaya", "I understand")}
         </button>
       </div>
     );
@@ -339,9 +348,9 @@ export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
 
   const updateBanner = outdated && (
     <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="status">
-      <div className="font-semibold">Naya app version available</div>
-      <div className="text-xs">A newer version of the app is available.</div>
-      <a href="/app" className="mt-2 inline-block h-9 rounded-lg bg-amber-700 px-3 text-xs font-medium leading-9 text-white">Download karo</a>
+      {!company && <div className="font-semibold">Naya app version available</div>}
+      <div className={company ? "font-semibold" : "text-xs"}>A newer version of the app is available.</div>
+      <a href="/app" className="mt-2 inline-block h-9 rounded-lg bg-amber-700 px-3 text-xs font-medium leading-9 text-white">{company ? "Download" : "Download karo"}</a>
     </div>
   );
 
@@ -354,43 +363,41 @@ export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
         <div className="rounded-2xl border border-sky-300 bg-sky-50 p-4 text-sky-950" role="status">
           <div className="text-lg font-semibold">Setup ({steps.filter((s) => s.done).length}/{steps.length})</div>
           <div className="mb-3 text-sm">
-            {busy ? "Jo popup aaye uspar Allow dabao. Tap Allow on each popup." : "Sirf ek baar. Popup aaye to Allow dabao. One-time setup: tap Allow on each popup."}
+            {company
+              ? "One-time setup: tap Allow on each popup."
+              : busy ? "Jo popup aaye uspar Allow dabao. Tap Allow on each popup." : "Sirf ek baar. Popup aaye to Allow dabao. One-time setup: tap Allow on each popup."}
           </div>
           <ul className="space-y-2">
             {steps.map((s) => (
               <li key={s.key} className="flex items-center gap-2 text-base">
                 {s.done ? <Check className="size-5 text-emerald-600" /> : <Circle className="size-5 text-muted-foreground" />}
-                <span className={s.done ? "text-muted-foreground line-through" : s.key === next?.key ? "font-semibold" : ""}>{s.label}</span>
+                <span className={s.done ? "text-muted-foreground line-through" : s.key === next?.key ? "font-semibold" : ""}>{company ? s.hint : s.label}</span>
               </li>
             ))}
           </ul>
           {hint && (
             <div className="mt-4 rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-amber-950" role="alert">
-              <div className="text-xl font-bold">{HINT_TEXT[hint].hi}</div>
-              <div className="mt-1 text-sm">{HINT_TEXT[hint].en}</div>
+              <div className="text-xl font-bold">{say(HINT_TEXT[hint].hi, HINT_TEXT[hint].en, "mt-1 text-sm font-normal")}</div>
             </div>
           )}
           {!busy && !hint && blocked === "background" && (
             <div className="mt-4 space-y-3 rounded-2xl border-2 border-red-500 bg-red-50 p-4 text-red-950" role="alert">
-              <div className="text-xl font-bold">Check In ke liye ye zaroori hai</div>
-              <div className="text-base">Settings me &quot;Allow all the time&quot; chuno. &quot;Only while using the app&quot; ya &quot;Don&apos;t allow&quot; nahi.</div>
-              <div className="text-xs">Choose &quot;Allow all the time&quot; in Settings. It is required to check in.</div>
+              <div className="text-xl font-bold">{company ? "This is needed to check in" : "Check In ke liye ye zaroori hai"}</div>
+              {!company && <div className="text-base">Settings me &quot;Allow all the time&quot; chuno. &quot;Only while using the app&quot; ya &quot;Don&apos;t allow&quot; nahi.</div>}
+              <div className={company ? "text-base" : "text-xs"}>Choose &quot;Allow all the time&quot; in Settings. It is required to check in.</div>
               <button type="button" onClick={() => void retryBackground()} className="min-h-14 w-full rounded-2xl bg-red-700 px-4 text-lg font-semibold text-white">
-                Dobara Settings kholo
-                <span className="block text-xs font-normal">Open Settings again</span>
+                {say("Dobara Settings kholo", "Open Settings again")}
               </button>
             </div>
           )}
           {!busy && !hint && next && blocked !== "background" && (
             <div className="mt-4 space-y-2">
               <button type="button" onClick={() => void runChain()} className="min-h-14 w-full rounded-2xl bg-sky-700 px-4 text-lg font-semibold text-white">
-                {blocked ? "Dobara try karo" : next.label}
-                <span className="block text-xs font-normal">{blocked ? `Try again: ${next.hint}` : next.hint}</span>
+                {say(blocked ? "Dobara try karo" : next.label, blocked ? `Try again: ${next.hint}` : next.hint)}
               </button>
               {blocked && (
                 <button type="button" onClick={() => void nativeTracker.openAppSettings().catch(() => undefined)} className="min-h-12 w-full rounded-2xl border border-sky-700 px-4 text-base font-medium text-sky-900">
-                  Phone Settings kholo
-                  <span className="block text-xs font-normal">Open phone settings (Permissions)</span>
+                  {say("Phone Settings kholo", "Open phone settings (Permissions)")}
                 </button>
               )}
             </div>
@@ -406,21 +413,19 @@ export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
       <>
         {updateBanner}
         <div className="rounded-2xl border border-sky-300 bg-sky-50 p-4 text-sky-950" role="status">
-          <div className="text-lg font-semibold">Ek step aur: Autostart</div>
-          <p className="mt-1 text-sm">Is phone ka apna battery manager app ko band kar deta hai. Neeche wali setting ek baar ON karo, tabhi tracking chalti rahegi.</p>
-          <p className="mt-1 text-xs text-sky-900/80">This phone&apos;s own battery manager stops apps in the background. Turn this ON once or tracking will stop.</p>
+          <div className="text-lg font-semibold">{company ? "One more step: Autostart" : "Ek step aur: Autostart"}</div>
+          {!company && <p className="mt-1 text-sm">Is phone ka apna battery manager app ko band kar deta hai. Neeche wali setting ek baar ON karo, tabhi tracking chalti rahegi.</p>}
+          <p className={company ? "mt-1 text-sm" : "mt-1 text-xs text-sky-900/80"}>This phone&apos;s own battery manager stops apps in the background. Turn this ON once or tracking will stop.</p>
           {hint && (
             <div className="mt-3 rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-amber-950" role="alert">
-              <div className="text-xl font-bold">{HINT_TEXT[hint].hi}</div>
-              <div className="mt-1 text-sm">{HINT_TEXT[hint].en}</div>
+              <div className="text-xl font-bold">{say(HINT_TEXT[hint].hi, HINT_TEXT[hint].en, "mt-1 text-sm font-normal")}</div>
             </div>
           )}
-          <p className="mt-3 rounded-xl bg-white/70 p-3 text-sm">{help.hi}</p>
-          <p className="mt-1 text-xs text-sky-900/80">{help.en}</p>
+          <p className="mt-3 rounded-xl bg-white/70 p-3 text-sm">{company ? help.en : help.hi}</p>
+          {!company && <p className="mt-1 text-xs text-sky-900/80">{help.en}</p>}
           <div className="mt-4 space-y-2">
             <button type="button" onClick={() => void nativeTracker.openAutostart().catch(() => nativeTracker.openAppSettings().catch(() => undefined))} className="min-h-14 w-full rounded-2xl bg-sky-700 px-4 text-lg font-semibold text-white">
-              Settings kholo
-              <span className="block text-xs font-normal">Open the settings screen</span>
+              {say("Settings kholo", "Open the settings screen")}
             </button>
             <button
               type="button"
@@ -430,8 +435,7 @@ export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
               }}
               className="min-h-12 w-full rounded-2xl border border-sky-700 px-4 text-base font-medium text-sky-900"
             >
-              Maine kar liya
-              <span className="block text-xs font-normal">I have done it</span>
+              {say("Maine kar liya", "I have done it")}
             </button>
           </div>
         </div>
@@ -450,11 +454,11 @@ export function TrackerPanel({ tracked, checkedIn, onReady }: Props) {
     <>
       {updateBanner}
       <div className={`rounded-2xl border p-3 text-sm ${on ? (health?.tone === "warn" ? "border-amber-300 bg-amber-50 text-amber-900" : "border-emerald-300 bg-emerald-50 text-emerald-900") : "border-red-300 bg-red-50 text-red-900"}`} role="status">
-        <div className="font-semibold">{on ? "Live tracking ON" : "Live tracking band hai. Chalu ho rahi hai..."}</div>
+        <div className="font-semibold">{on ? "Live tracking ON" : company ? "Live tracking stopped. Starting it again..." : "Live tracking band hai. Chalu ho rahi hai..."}</div>
         {on && health && (
           <div className="text-xs">
             {status?.lastSendAt ? `Last sent ${new Date(status.lastSendAt).toLocaleTimeString()}` : "Waiting for the first location..."}
-            <span className="block">{health.hi}</span>
+            {!company && <span className="block">{health.hi}</span>}
             <span className="block opacity-80">{health.en}</span>
           </div>
         )}

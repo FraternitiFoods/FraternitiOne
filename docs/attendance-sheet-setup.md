@@ -25,6 +25,14 @@ Limits to know: a person who owns the sheet can still delete it or its tabs (the
    - "Anyone" only means the URL can be reached; without the secret the script refuses the request.
 6. Put both values in Vercel env: `SHEET_WEBHOOK_URL`, `SHEET_WEBHOOK_SECRET`.
 
+## Second sheet: company (office) employees
+Use a **new, separate** Google Sheet. Same steps as above, with three differences:
+1. In the pasted script change `var COMPANY_SHEET = false;` to `true` **before** running `setup`.
+2. Use a **different** secret from the supervisors' sheet.
+3. In Vercel env put the values in `COMPANY_SHEET_WEBHOOK_URL` and `COMPANY_SHEET_WEBHOOK_SECRET`, then redeploy.
+
+It has no clock of its own: the supervisors' sheet calls the site every hour, and that call also sends the company emails and refreshes this sheet. Until the two values are set, the company sheet is simply skipped.
+
 ## Updating the script later (same URL, same secret)
 1. Apps Script editor: copy your current `SECRET` value first. Replace the code with the new file, set `SECRET` to **the same value as before**, Save.
 2. Run `setup` again and allow any new permission (safe: it rebuilds layout only, never touches records; it also re-arms the clock and the weekly backup).

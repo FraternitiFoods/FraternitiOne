@@ -85,6 +85,13 @@ export const OFFER_LETTER_ROLES: readonly Role[] = ["ADMIN", "HR"];
  */
 export const ATTENDANCE_ROLES: readonly Role[] = ["ADMIN", "SITE_SUPERVISOR"];
 export const ATTENDANCE_ADMIN_ROLES: readonly Role[] = ["ADMIN"];
+/** Company (office) attendance: Management may look at everything there except Settings; only Admin changes anything. */
+export const COMPANY_ATTENDANCE_VIEW_ROLES: readonly Role[] = ["ADMIN", "MANAGEMENT"];
+
+/** Company attendance is switched on per person (User.companyAttendance), not per role. A site supervisor can never be one. */
+export function isCompanyEmployee(user: { role: Role; companyAttendance?: boolean }): boolean {
+  return !!user.companyAttendance && user.role !== "SITE_SUPERVISOR";
+}
 
 /** Site Supervisors work in Attendance only: no other module, and they land on /attendance. */
 export function isAttendanceOnlyRole(role: Role): boolean {
@@ -100,7 +107,7 @@ export function isExternalRole(role: Role): boolean {
   return EXTERNAL_ROLES.includes(role);
 }
 
-export function canSeeModule(role: Role, module: AppModule): boolean {
+export function canSeeModule(role: Role, module: AppModule, companyAttendance = false): boolean {
   switch (module) {
     case "dashboard":
       return !isOfferLetterOnlyRole(role) && !isAttendanceOnlyRole(role);
@@ -116,7 +123,7 @@ export function canSeeModule(role: Role, module: AppModule): boolean {
     case "offer-letter":
       return OFFER_LETTER_ROLES.includes(role);
     case "attendance":
-      return ATTENDANCE_ROLES.includes(role);
+      return ATTENDANCE_ROLES.includes(role) || COMPANY_ATTENDANCE_VIEW_ROLES.includes(role) || isCompanyEmployee({ role, companyAttendance });
   }
 }
 
@@ -137,7 +144,27 @@ export function needsOnboardingPortal(role: Role, onboardingStatus: OnboardingSt
  */
 export const OFFER_LETTER_PATH = "/offer-letter";
 export const ATTENDANCE_PATH = "/attendance";
+/** A company employee's own check in screen. */
+export const MY_ATTENDANCE_PATH = "/attendance/company/me";
+export const COMPANY_ATTENDANCE_PATH = "/attendance/company";
 export const ONBOARDING_WELCOME_PATH = "/onboarding/welcome";
+
+/** True for an attendance page (`/attendance` and everything below it). */
+export const isAttendancePath = (pathname: string): boolean => pathname === ATTENDANCE_PATH || pathname.startsWith(`${ATTENDANCE_PATH}/`);
+
+/**
+ * A company employee who gets nothing but Attendance: everyone except Admin inside the Android app, and in a browser a franchisee
+ * whose onboarding is not finished (the rest of the staff app is closed to them anyway).
+ */
+export function seesOnlyAttendance(user: { role: Role; companyAttendance?: boolean; onboardingStatus?: OnboardingStatus | null }, inApp: boolean): boolean {
+  return isCompanyEmployee(user) && user.role !== "ADMIN" && (inApp || needsOnboardingPortal(user.role, user.onboardingStatus));
+}
+
+/** Where "Attendance" opens: Admin and supervisors on the site side, Management on the company side, an employee on their own screen. */
+export function attendanceHome(user: { role: Role; companyAttendance?: boolean }): string {
+  if (ATTENDANCE_ROLES.includes(user.role)) return ATTENDANCE_PATH;
+  return COMPANY_ATTENDANCE_VIEW_ROLES.includes(user.role) ? COMPANY_ATTENDANCE_PATH : MY_ATTENDANCE_PATH;
+}
 
 export function landingPathForRole(role: Role, onboardingStatus?: OnboardingStatus | null): string {
   if (needsOnboardingPortal(role, onboardingStatus)) return ONBOARDING_WELCOME_PATH;

@@ -5,6 +5,7 @@ import { ensureDbAwake } from "@/lib/db";
 import { closeForgottenDays } from "@/lib/attendance/close-days";
 import { purgeOldPhotos, purgeOldPings } from "@/lib/attendance/retention";
 import { sendDailySummary } from "@/lib/attendance/daily-summary";
+import { ATT_GROUPS } from "@/lib/attendance/groups";
 import { istDateKey } from "@/lib/attendance/rules";
 import { deleteAttendancePhoto } from "@/lib/attendance/photo-storage";
 
@@ -27,12 +28,15 @@ export async function GET(request: NextRequest) {
   const photos = await purgeOldPhotos({ deleteObject: deleteAttendancePhoto });
   const pings = await purgeOldPings();
   // The email must never stop the cleanup above (or hide it): a failure is logged and shown in the response.
-  let summary: "sent" | "skipped" | "failed" = "skipped";
-  try {
-    summary = await sendDailySummary(istDateKey(new Date(Date.now() - 24 * 3_600_000)));
-  } catch (e) {
-    summary = "failed";
-    console.error("[attendance] daily summary email failed", e);
+  const yesterday = istDateKey(new Date(Date.now() - 24 * 3_600_000));
+  const summaries: Record<string, "sent" | "skipped" | "failed"> = {};
+  for (const group of ATT_GROUPS) {
+    try {
+      summaries[group] = await sendDailySummary(yesterday, group);
+    } catch (e) {
+      summaries[group] = "failed";
+      console.error("[attendance] daily summary email failed", group, e);
+    }
   }
-  return NextResponse.json({ ok: true, closedDays: closed, photosPurged: photos.purged, photosFailed: photos.failed, pingsPurged: pings.purged, summary });
+  return NextResponse.json({ ok: true, closedDays: closed, photosPurged: photos.purged, photosFailed: photos.failed, pingsPurged: pings.purged, summary: summaries.SITE, companySummary: summaries.COMPANY });
 }

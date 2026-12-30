@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Camera, Check, MapPin } from "lucide-react";
 import { acceptAttendanceConsent } from "../actions";
 import { compressToJpeg, drawableFromFile, drawableFromVideo, getDeviceId, readGps, THUMB_OPTS, type GpsFix } from "@/lib/attendance/client-capture";
 import { formatElapsed, istClock, istDateKey } from "@/lib/attendance/rules";
 import { startTracking, stopTracking } from "@/lib/attendance/native-tracker";
+import type { AttGroup } from "@/lib/attendance/groups";
 
 type Phase = "consent" | "confirm" | "camera" | "fallback" | "working" | "done" | "error";
 type Props = {
@@ -17,14 +18,19 @@ type Props = {
   checkInAtIso: string | null;
   /** Live tracking is ON for this supervisor: the first-use text must not say "never in the background". */
   tracked?: boolean;
+  /** COMPANY: the employee screen, in English only. */
+  group?: AttGroup;
   onClose: (done: boolean) => void;
 };
 
-const CONSENT_KEY = "fo_att_consent";
+const CONSENT_KEY: Record<AttGroup, string> = { SITE: "fo_att_consent", COMPANY: "fo_att_consent_company" };
 const LABEL = { CHECK_IN: ["चेक इन", "Check In"], PRESENCE: ["प्रेज़ेंस चेक", "Presence Check"], CHECK_OUT: ["चेक आउट", "Check Out"] } as const;
 
 /** Full-screen capture: camera -> one big round button -> GPS + upload -> green tick. Nothing is lost on a bad network: Retry reuses the photo and GPS in memory. */
-export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtIso, tracked = false, onClose }: Props) {
+export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtIso, tracked = false, group = "SITE", onClose }: Props) {
+  const company = group === "COMPANY";
+  /** Supervisors: Hindi with small English below. Employees: English only. */
+  const say = (hi: ReactNode, en: ReactNode, small = "text-sm font-normal") => (company ? en : <>{hi}<span className={`block ${small}`}>{en}</span></>);
   const [phase, setPhase] = useState<Phase>("consent");
   // Shown on the Check Out confirm screen only. Read once when the screen opens (display, not a rule).
   const [since] = useState(() => {
@@ -48,10 +54,10 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtI
   }, []);
   useEffect(() => stopCamera, [stopCamera]);
 
-  const fail = (hi: string, en: string) => {
-    setMessage([hi, en]);
+  const fail = useCallback((hi: string, en: string) => {
+    setMessage(company ? [en, ""] : [hi, en]);
     setPhase("error");
-  };
+  }, [company]);
 
   const getFix = useCallback(async (): Promise<GpsFix | null> => {
     try {
@@ -62,7 +68,7 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtI
       else fail("Location nahi mili. Khuli jagah jaakar Retry dabao.", "Could not get location. Go to an open area and press Retry.");
       return null;
     }
-  }, []);
+  }, [fail]);
 
   const send = useCallback(async () => {
     const cap = captureRef.current;
@@ -87,7 +93,7 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtI
     if (cap.lastModified !== null) fd.set("photoLastModified", String(cap.lastModified));
 
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/attendance/event");
+    xhr.open("POST", `/api/attendance/event${company ? "?group=COMPANY" : ""}`);
     xhr.upload.onprogress = (e) => e.lengthComputable && setProgress(Math.round((e.loaded / e.total) * 100));
     xhr.onerror = xhr.ontimeout = () => fail("Internet nahi chal raha. Retry dabao. Aapki photo save hai.", "No internet. Press Retry. Your photo is kept.");
     xhr.timeout = 60000;
@@ -107,14 +113,14 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtI
       } else if (xhr.status >= 500 || xhr.status === 0) {
         fail("Server abhi busy hai. Retry dabao.", "Server is busy. Press Retry.");
       } else {
-        // 4xx: a plain Hinglish message from the server; retrying the same capture will not help for most of them.
-        setMessage([body.message ?? "Kuch gadbad hui.", ""]);
+        // 4xx: a plain message from the server; retrying the same capture will not help for most of them.
+        setMessage([body.message ?? (company ? "Something went wrong." : "Kuch gadbad hui."), ""]);
         captureRef.current = null;
         setPhase("error");
       }
     };
     xhr.send(fd);
-  }, [type, siteId, getFix]);
+  }, [type, siteId, getFix, fail, company]);
 
   const startCamera = useCallback(async () => {
     gpsRef.current = readGps();
@@ -150,7 +156,7 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtI
   useEffect(() => {
     let accepted = false;
     try {
-      accepted = localStorage.getItem(CONSENT_KEY) === "1";
+      accepted = localStorage.getItem(CONSENT_KEY[group]) === "1";
     } catch {
       /* ignore */
     }
@@ -161,7 +167,7 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtI
 
   function acceptConsent() {
     try {
-      localStorage.setItem(CONSENT_KEY, "1");
+      localStorage.setItem(CONSENT_KEY[group], "1");
     } catch {
       /* ignore */
     }
@@ -205,12 +211,12 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtI
     <div className="fixed inset-0 z-[60] flex flex-col bg-background" role="dialog" aria-modal="true" aria-label={label[1]}>
       <div className="flex items-center justify-between border-b px-4 py-3">
         <div>
-          <div className="text-lg font-semibold">{label[0]}</div>
-          <div className="text-xs text-muted-foreground">{label[1]} · {siteName}</div>
+          <div className="text-lg font-semibold">{label[company ? 1 : 0]}</div>
+          <div className="text-xs text-muted-foreground">{company ? "" : `${label[1]} · `}{siteName}</div>
         </div>
         {phase !== "working" && phase !== "done" && (
           <button type="button" onClick={() => { stopCamera(); onClose(false); }} className="min-h-14 px-4 text-base font-medium text-muted-foreground">
-            बंद करो<span className="block text-xs font-normal">Close</span>
+            {say("बंद करो", "Close", "text-xs font-normal")}
           </button>
         )}
       </div>
@@ -219,32 +225,39 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtI
         {phase === "consent" && (
           <>
             <Camera className="size-14 text-primary" />
-            <p className="text-xl font-semibold">{tracked ? "कैमरा सिर्फ़ अटेंडेंस के लिए, लोकेशन चेक इन से चेक आउट तक" : "कैमरा और लोकेशन सिर्फ़ अटेंडेंस के लिए"}</p>
+            <p className="text-xl font-semibold">
+              {company
+                ? "Camera and location are used only for attendance"
+                : tracked ? "कैमरा सिर्फ़ अटेंडेंस के लिए, लोकेशन चेक इन से चेक आउट तक" : "कैमरा और लोकेशन सिर्फ़ अटेंडेंस के लिए"}
+            </p>
             <p className="text-sm text-muted-foreground">
               {tracked
-                ? "The camera is used only when you tap Check In or Check Out. Your location is recorded from Check In until Check Out (even with the app closed) and is visible to Admin."
+                ? "The camera is used only when you tap Check In or Check Out. Your location is recorded from Check In until Check Out (even with the app closed) and is visible to Admin" + (company ? " and Management." : ".")
                 : "Camera and location are used only when you tap Check In or Check Out. Never in the background."}
             </p>
             <button type="button" onClick={acceptConsent} className="min-h-16 w-full rounded-2xl bg-primary px-6 text-xl font-semibold text-primary-foreground">
-              ठीक है<span className="block text-sm font-normal">OK, continue</span>
+              {say("ठीक है", "OK, continue")}
             </button>
           </>
         )}
 
         {phase === "confirm" && (
           <>
-            <p className="text-2xl font-semibold">पक्का चेक आउट करना है?<span className="block text-sm font-normal text-muted-foreground">Sure you want to Check Out?</span></p>
+            <p className="text-2xl font-semibold">{say("पक्का चेक आउट करना है?", "Sure you want to Check Out?", "text-sm font-normal text-muted-foreground")}</p>
             {since && (
               <p className="text-base">
-                चेक इन {since.date ? `${since.date} ` : ""}{since.clock} · अब तक {since.elapsed[0]}
-                <span className="block text-xs text-muted-foreground">Checked in {since.date ? `${since.date} ` : ""}{since.clock} · so far {since.elapsed[1]}</span>
+                {say(
+                  <>चेक इन {since.date ? `${since.date} ` : ""}{since.clock} · अब तक {since.elapsed[0]}</>,
+                  <>Checked in {since.date ? `${since.date} ` : ""}{since.clock} · so far {since.elapsed[1]}</>,
+                  "text-xs text-muted-foreground",
+                )}
               </p>
             )}
             <button type="button" onClick={() => void startCamera()} className="min-h-16 w-full rounded-2xl bg-amber-600 px-6 text-xl font-semibold text-white">
-              हाँ, चेक आउट<span className="block text-sm font-normal">Yes, Check Out</span>
+              {say("हाँ, चेक आउट", "Yes, Check Out")}
             </button>
             <button type="button" onClick={() => onClose(false)} className="min-h-16 w-full rounded-2xl border px-6 text-xl font-semibold">
-              नहीं, वापस<span className="block text-sm font-normal text-muted-foreground">No, go back</span>
+              {say("नहीं, वापस", "No, go back", "text-sm font-normal text-muted-foreground")}
             </button>
           </>
         )}
@@ -252,19 +265,19 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtI
         {phase === "camera" && (
           <>
             <video ref={videoRef} playsInline muted autoPlay className="max-h-[60vh] w-full max-w-sm -scale-x-100 rounded-2xl bg-black object-cover" />
-            <button type="button" onClick={takePhoto} aria-label="Photo khicho" className="flex size-24 items-center justify-center rounded-full border-4 border-primary bg-primary/10 active:scale-95">
+            <button type="button" onClick={takePhoto} aria-label={company ? "Take photo" : "Photo khicho"} className="flex size-24 items-center justify-center rounded-full border-4 border-primary bg-primary/10 active:scale-95">
               <span className="size-16 rounded-full bg-primary" />
             </button>
-            <p className="text-base">अपनी सेल्फ़ी लो<span className="block text-xs text-muted-foreground">Take your selfie</span></p>
+            <p className="text-base">{say("अपनी सेल्फ़ी लो", "Take your selfie", "text-xs text-muted-foreground")}</p>
           </>
         )}
 
         {phase === "fallback" && (
           <>
             <Camera className="size-14 text-primary" />
-            <p className="text-xl font-semibold">फ़ोटो खींचो<span className="block text-sm font-normal text-muted-foreground">Take a photo</span></p>
+            <p className="text-xl font-semibold">{say("फ़ोटो खींचो", "Take a photo", "text-sm font-normal text-muted-foreground")}</p>
             <label className="flex min-h-16 w-full cursor-pointer items-center justify-center rounded-2xl bg-primary px-6 text-xl font-semibold text-primary-foreground">
-              कैमरा खोलो
+              {company ? "Open camera" : "कैमरा खोलो"}
               <input type="file" accept="image/*" capture="user" className="sr-only" onChange={(e) => void onFile(e.target.files?.[0])} />
             </label>
           </>
@@ -273,7 +286,7 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtI
         {phase === "working" && (
           <>
             <MapPin className="size-14 animate-pulse text-primary" />
-            <p className="text-xl font-semibold">लोकेशन ले रहे हैं... भेज रहे हैं<span className="block text-sm font-normal text-muted-foreground">Getting location and sending...</span></p>
+            <p className="text-xl font-semibold">{say("लोकेशन ले रहे हैं... भेज रहे हैं", "Getting location and sending...", "text-sm font-normal text-muted-foreground")}</p>
             {progress !== null && (
               <div className="h-3 w-full max-w-xs overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary transition-all" style={{ width: `${progress}%` }} /></div>
             )}
@@ -283,9 +296,9 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtI
         {phase === "done" && (
           <>
             <div className="flex size-28 items-center justify-center rounded-full bg-emerald-500 text-white"><Check className="size-16" strokeWidth={3} /></div>
-            <p className="text-2xl font-semibold">हो गया!<span className="block text-sm font-normal text-muted-foreground">Done</span></p>
+            <p className="text-2xl font-semibold">{say("हो गया!", "Done", "text-sm font-normal text-muted-foreground")}</p>
             <p className="text-4xl font-bold tabular-nums">{doneTime}</p>
-            <button type="button" onClick={() => onClose(true)} className="min-h-16 w-full rounded-2xl bg-primary px-6 text-xl font-semibold text-primary-foreground">ठीक है<span className="block text-sm font-normal">OK</span></button>
+            <button type="button" onClick={() => onClose(true)} className="min-h-16 w-full rounded-2xl bg-primary px-6 text-xl font-semibold text-primary-foreground">{say("ठीक है", "OK")}</button>
           </>
         )}
 
@@ -293,7 +306,7 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtI
           <>
             <p className="text-xl font-semibold text-destructive" role="alert">{message?.[0]}</p>
             {message?.[1] && <p className="text-sm text-muted-foreground">{message[1]}</p>}
-            <button type="button" onClick={retry} className="min-h-16 w-full rounded-2xl bg-primary px-6 text-xl font-semibold text-primary-foreground">दोबारा कोशिश करो<span className="block text-sm font-normal">Retry</span></button>
+            <button type="button" onClick={retry} className="min-h-16 w-full rounded-2xl bg-primary px-6 text-xl font-semibold text-primary-foreground">{say("दोबारा कोशिश करो", "Retry")}</button>
           </>
         )}
       </div>

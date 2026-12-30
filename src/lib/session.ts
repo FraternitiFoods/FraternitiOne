@@ -19,9 +19,9 @@ function hashToken(token: string): string {
  * opaque random token; only its hash is stored in the database, so a DB leak
  * alone can't be replayed as a valid session cookie.
  */
-export async function createSession(userId: string, role?: Role): Promise<void> {
+export async function createSession(userId: string, role?: Role, stayLoggedIn = false): Promise<void> {
   const token = randomBytes(32).toString("hex");
-  const expiresAt = new Date(Date.now() + sessionDurationMs(role));
+  const expiresAt = new Date(Date.now() + sessionDurationMs(role, stayLoggedIn));
 
   await db.session.create({
     data: {
@@ -58,6 +58,8 @@ export type CurrentUser = {
   name: string;
   email: string;
   role: Role;
+  /// Company Attendance is ON for this person (rides on the session query, no extra round trip).
+  companyAttendance?: boolean;
   /// Only set for a FRANCHISEE who has a store onboarding record — folded into
   /// the existing session query (one join, no extra round trip per navigation)
   /// so the (app) layout / `/` can route them to the /onboarding portal.
@@ -106,6 +108,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     name: session.user.name,
     email: session.user.email,
     role: session.user.role,
+    companyAttendance: session.user.companyAttendance,
     onboardingStatus: session.user.onboardingAsFranchisee?.onboardingStatus ?? null,
     onboardingSeq: session.user.onboardingAsFranchisee?.seq ?? null,
   };

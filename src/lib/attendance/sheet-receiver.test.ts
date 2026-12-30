@@ -34,6 +34,16 @@ describe("columns", () => {
   });
 });
 
+describe("COMPANY_SHEET switch", () => {
+  it("renames the columns and the backups, so one sheet never cleans up the other one's backups", () => {
+    expect(src).toContain("var COMPANY_SHEET = false;"); // the file as it is = the supervisors' sheet
+    const company = new Function(`${src.replace("var COMPANY_SHEET = false;", "var COMPANY_SHEET = true;")}\nreturn { TODAY_HEADERS, BACKUP_PREFIX };`)() as { TODAY_HEADERS: string[]; BACKUP_PREFIX: string };
+    expect(company.TODAY_HEADERS.slice(0, 2)).toEqual(["Employee", "Office"]);
+    expect(company.TODAY_HEADERS).toHaveLength(TODAY_HEADERS.length);
+    expect(company.BACKUP_PREFIX.indexOf("Attendance backup ")).not.toBe(0);
+  });
+});
+
 describe("shouldTick_", () => {
   it("runs once per hour between 6 AM and 11 PM, and again in the next hour or on the next day", () => {
     expect(gs.shouldTick_("2026-12-29 08", null)).toBe(true);

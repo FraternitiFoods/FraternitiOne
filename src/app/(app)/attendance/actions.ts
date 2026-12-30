@@ -13,6 +13,7 @@ import { resolveMapsLink } from "@/lib/attendance/maps-link";
 import { sendTestAccountsReport } from "@/lib/attendance/accounts-report";
 import { sendTestSummary } from "@/lib/attendance/daily-summary";
 import { sendTestReminders } from "@/lib/attendance/reminders";
+import { GROUP_PATH, isAttGroup, SETTINGS_ID, settingsUpsert, type AttGroup } from "@/lib/attendance/groups";
 import { istDateKey } from "@/lib/attendance/rules";
 import { supervisorPlaceholderEmail } from "@/lib/attendance/mobile";
 import { deleteAttendancePhoto } from "@/lib/attendance/photo-storage";
@@ -21,6 +22,8 @@ export type ActionResult = { ok: true } | { ok: false; error: string };
 
 const fail = (error: string): ActionResult => ({ ok: false, error });
 const GENERIC = "Something went wrong. Please try again.";
+/** The group comes from the browser: anything that is not exactly COMPANY is the supervisor side. */
+const groupOf = (v: unknown): AttGroup => (isAttGroup(v) ? v : "SITE");
 
 async function guarded(fn: () => Promise<ActionResult>): Promise<ActionResult> {
   try {
@@ -111,8 +114,8 @@ export async function saveSiteRadius(siteId: string, radius: unknown): Promise<A
   });
 }
 
-/** Other Locations (office, warehouse ...): add one, or change its name / point / radius. */
-export async function saveAttPlace(raw: unknown): Promise<ActionResult> {
+/** Other Locations (warehouse ...) and company Offices: add one, or change its name / point / radius. */
+export async function saveAttPlace(raw: unknown, isOffice = false): Promise<ActionResult> {
   return guarded(async () => {
     const admin = await requireAttendanceAdminActor();
     const parsed = parsePlaceInput(raw);
@@ -122,9 +125,9 @@ export async function saveAttPlace(raw: unknown): Promise<ActionResult> {
     const [old, twin, site] = await Promise.all([
       id ? db.attPlace.findUnique({ where: { id } }) : null,
       db.attPlace.findFirst({ where: { name: sameName, ...(id ? { id: { not: id } } : {}) }, select: { id: true } }),
-      db.site.findFirst({ where: { name: sameName }, select: { id: true } }),
+      isOffice ? null : db.site.findFirst({ where: { name: sameName }, select: { id: true } }),
     ]);
-    if (id && !old) return fail("Location not found. Refresh the page.");
+    if (id && (!old || old.isOffice !== (isOffice === true))) return fail("Location not found. Refresh the page.");
     if (twin) return fail("A location with this name already exists.");
     if (site) return fail("A site already has this name. Set its location in the Sites tab, or use another name.");
     const moved = point ? { ...point, setById: admin.id, setByName: admin.name, setAt: new Date() } : {};
@@ -132,7 +135,7 @@ export async function saveAttPlace(raw: unknown): Promise<ActionResult> {
       await db.$transaction(async (tx) => {
         const saved = old
           ? await tx.attPlace.update({ where: { id: old.id }, data: { name, radiusM, ...moved } })
-          : await tx.attPlace.create({ data: { name, radiusM, ...point!, setById: admin.id, setByName: admin.name } });
+          : await tx.attPlace.create({ data: { name, radiusM, ...point!, isOffice: isOffice === true, setById: admin.id, setByName: admin.name } });
         await writeAuditEvent(tx, {
           actor: admin,
           entityType: "AttPlace",
@@ -140,7 +143,7 @@ export async function saveAttPlace(raw: unknown): Promise<ActionResult> {
           action: old ? "UPDATE" : "CREATE",
           oldValue: old ? { name: old.name, lat: old.lat, lng: old.lng, radiusM: old.radiusM } : null,
           newValue: { name, lat: saved.lat, lng: saved.lng, radiusM, accuracyM: saved.accuracyM },
-          reference: "Attendance > Other Locations",
+          reference: isOffice ? "Attendance > Company > Offices" : "Attendance > Other Locations",
         });
       });
     } catch (e) {
@@ -156,14 +159,16 @@ export async function deleteAttPlace(id: string): Promise<ActionResult> {
   return guarded(async () => {
     const admin = await requireAttendanceAdminActor();
     if (typeof id !== "string") return fail(GENERIC);
-    const old = await db.attPlace.findUnique({ where: { id } });
+    const old = await db.attPlace.findUnique({ where: { id }, include: { _count: { select: { days: true, employees: true } } } });
     if (!old) return fail("Location not found. Refresh the page.");
+    if (old._count.days > 0) return fail("This office has attendance records, so it cannot be deleted.");
+    if (old._count.employees > 0) return fail(`${old._count.employees} employee(s) are still assigned to this office. Give them another office first.`);
     await db.$transaction(async (tx) => {
       await tx.attPlace.delete({ where: { id } });
       await writeAuditEvent(tx, {
         actor: admin, entityType: "AttPlace", entityId: id, action: "DELETE",
         oldValue: { name: old.name, lat: old.lat, lng: old.lng, radiusM: old.radiusM },
-        reference: "Attendance > Other Locations",
+        reference: old.isOffice ? "Attendance > Company > Offices" : "Attendance > Other Locations",
       });
     });
     revalidatePath("/attendance", "layout");
@@ -171,49 +176,51 @@ export async function deleteAttPlace(id: string): Promise<ActionResult> {
   });
 }
 
-async function persistSettings(admin: Awaited<ReturnType<typeof requireAttendanceAdminActor>>, d: SettingsInput | MailSettingsInput, reference: string): Promise<ActionResult> {
+async function persistSettings(admin: Awaited<ReturnType<typeof requireAttendanceAdminActor>>, d: SettingsInput | MailSettingsInput, reference: string, group: AttGroup): Promise<ActionResult> {
+  const id = SETTINGS_ID[group];
   await db.$transaction(async (tx) => {
-    const old = await tx.attSetting.findUnique({ where: { id: "default" } });
-    await tx.attSetting.upsert({ where: { id: "default" }, create: { id: "default", ...d }, update: d });
+    const old = await tx.attSetting.findUnique({ where: { id } });
+    await tx.attSetting.upsert({ where: { id }, create: { ...settingsUpsert(group).create, ...d }, update: d });
     await writeAuditEvent(tx, {
       actor: admin,
       entityType: "AttSetting",
-      entityId: "default",
+      entityId: id,
       action: "UPDATE",
       oldValue: old ? (JSON.parse(JSON.stringify(old)) as Prisma.InputJsonValue) : null,
       newValue: d as unknown as Prisma.InputJsonValue,
       reference,
     });
   });
-  revalidatePath("/attendance/settings");
+  revalidatePath(`${GROUP_PATH[group]}/settings`);
   return { ok: true };
 }
 
-export async function saveAttendanceSettings(raw: unknown): Promise<ActionResult> {
+export async function saveAttendanceSettings(raw: unknown, group: AttGroup = "SITE"): Promise<ActionResult> {
   return guarded(async () => {
     const admin = await requireAttendanceAdminActor();
     const parsed = parseSettingsInput(raw);
-    return parsed.ok ? persistSettings(admin, parsed.data, "Attendance > Settings") : fail(parsed.error);
+    return parsed.ok ? persistSettings(admin, parsed.data, "Attendance > Settings", groupOf(group)) : fail(parsed.error);
   });
 }
 
 /** One email card of the Settings page: writes only that card's fields. */
-export async function saveAttendanceMailSettings(card: MailCard, raw: unknown): Promise<ActionResult> {
+export async function saveAttendanceMailSettings(card: MailCard, raw: unknown, group: AttGroup = "SITE"): Promise<ActionResult> {
   return guarded(async () => {
     const admin = await requireAttendanceAdminActor();
     const parsed = parseMailSettingsInput(card, raw);
-    return parsed.ok ? persistSettings(admin, parsed.data, `Attendance > Settings > Emails (${card})`) : fail(parsed.error);
+    return parsed.ok ? persistSettings(admin, parsed.data, `Attendance > Settings > Emails (${card})`, groupOf(group)) : fail(parsed.error);
   });
 }
 
 /** Settings "Send test to me": only ever mails the logged-in Admin, never the saved lists or a supervisor. Records nothing. */
-export async function sendAttendanceTestMail(kind: "SUMMARY" | "REMINDERS" | "ACCOUNTS"): Promise<ActionResult> {
+export async function sendAttendanceTestMail(kind: "SUMMARY" | "REMINDERS" | "ACCOUNTS", rawGroup: AttGroup = "SITE"): Promise<ActionResult> {
   return guarded(async () => {
     const admin = await requireAttendanceAdminActor();
+    const group = groupOf(rawGroup);
     try {
-      if (kind === "SUMMARY") await sendTestSummary(admin.email, istDateKey(new Date()));
-      else if (kind === "REMINDERS") await sendTestReminders(admin.email, admin.name);
-      else if (kind === "ACCOUNTS") await sendTestAccountsReport(admin.email);
+      if (kind === "SUMMARY") await sendTestSummary(admin.email, istDateKey(new Date()), group);
+      else if (kind === "REMINDERS") await sendTestReminders(admin.email, admin.name, group);
+      else if (kind === "ACCOUNTS") await sendTestAccountsReport(admin.email, group);
       else return fail(GENERIC);
       return { ok: true };
     } catch (e) {
@@ -429,7 +436,7 @@ export async function acceptTrackingConsent(): Promise<ActionResult> {
       entityType: "AttTrackingConsent",
       entityId: user.id,
       action: "CREATE",
-      newValue: { accepted: "location recorded from Check In to Check Out, visible to Admin" },
+      newValue: { accepted: `location recorded from Check In to Check Out, visible to Admin${user.role === "SITE_SUPERVISOR" ? "" : " and Management"}` },
     });
     return { ok: true };
   });
@@ -454,9 +461,9 @@ export async function manualEntryAction(input: adminStore.ManualInput): Promise<
 export async function resetPhoneAction(userId: string): Promise<ActionResult> {
   return adminRun((a) => adminStore.resetPhone(a, userId));
 }
-export async function addHolidayAction(dateKey: string, label: string): Promise<ActionResult> {
-  return adminRun((a) => adminStore.addHoliday(a, dateKey, label));
+export async function addHolidayAction(dateKey: string, label: string, group: AttGroup = "SITE"): Promise<ActionResult> {
+  return adminRun((a) => adminStore.addHoliday(a, dateKey, label, groupOf(group)));
 }
-export async function removeHolidayAction(dateKey: string): Promise<ActionResult> {
-  return adminRun((a) => adminStore.removeHoliday(a, dateKey));
+export async function removeHolidayAction(dateKey: string, group: AttGroup = "SITE"): Promise<ActionResult> {
+  return adminRun((a) => adminStore.removeHoliday(a, dateKey, groupOf(group)));
 }

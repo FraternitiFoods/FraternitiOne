@@ -5,18 +5,19 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import type { AttGroup } from "@/lib/attendance/groups";
 import { approveDayAction, manualEntryAction, rejectDayAction } from "../actions";
 
-type Props = { dayId: string; userId: string; siteId: string; dateKey: string };
+type Props = { dayId: string; userId: string; siteId: string; dateKey: string; group?: AttGroup };
 
 /** Approve / Reject (reason needed) / Manual entry (times + reason needed). All three are audit-logged on the server. */
-export function ReviewActions({ dayId, userId, siteId, dateKey }: Props) {
+export function ReviewActions({ dayId, userId, siteId, dateKey, group = "SITE" }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [mode, setMode] = useState<"none" | "reject" | "manual">("none");
   const [reason, setReason] = useState("");
-  const [checkIn, setCheckIn] = useState("09:30");
-  const [checkOut, setCheckOut] = useState("18:00");
+  const [checkIn, setCheckIn] = useState(group === "COMPANY" ? "10:00" : "09:30");
+  const [checkOut, setCheckOut] = useState(group === "COMPANY" ? "19:00" : "18:00");
 
   function run(fn: () => Promise<{ ok: true } | { ok: false; error: string }>, ok: string) {
     startTransition(async () => {
@@ -52,7 +53,7 @@ export function ReviewActions({ dayId, userId, siteId, dateKey }: Props) {
             disabled={pending || reason.trim().length < 3}
             onClick={() => (mode === "reject"
               ? run(() => rejectDayAction(dayId, reason), "Rejected.")
-              : run(() => manualEntryAction({ userId, siteId, dateKey, checkIn, checkOut, reason }), "Manual entry saved."))}
+              : run(() => manualEntryAction({ group, userId, siteId, dateKey, checkIn, checkOut, reason }), "Manual entry saved."))}
           >
             {mode === "reject" ? "Reject" : "Save manual entry"}
           </Button>

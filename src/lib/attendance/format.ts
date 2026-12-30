@@ -1,3 +1,4 @@
+import { wording, type AttGroup } from "./groups";
 import { EVENT_FLAGS, istMinutes } from "./rules";
 
 /** Plain wording shared by the emails, the Google Sheet and the Month page. Pure and client-safe. */
@@ -52,10 +53,10 @@ export type DayTextInput = {
 };
 
 /** One plain word or two for a day that has a check in. */
-export function dayStatus(d: DayTextInput): string {
+export function dayStatus(d: DayTextInput, group: AttGroup = "SITE"): string {
   if (d.reviewStatus === "REJECTED") return "Rejected";
   if (d.status === "NO_CHECKOUT") return "No check out";
-  if (d.status === "OPEN") return "On site";
+  if (d.status === "OPEN") return wording(group, "On site");
   return d.reviewStatus === "PENDING" ? "Needs checking" : "Done";
 }
 
@@ -77,13 +78,13 @@ const FLAG_TEXT: Record<string, string> = {
 };
 
 /** Everything worth knowing about a day in simple English: "Late, half day, was away from the site". */
-export function dayNotes(d: DayTextInput): string {
+export function dayNotes(d: DayTextInput, group: AttGroup = "SITE"): string {
   const notes: string[] = [];
   if (d.late) notes.push("late");
   if (d.dayType === "HALF") notes.push("half day");
   if (d.dayType === "SHORT") notes.push("short day");
   // "No checkout" is already the status, so it is not repeated here.
-  for (const f of d.flags) if (f !== EVENT_FLAGS.NO_CHECKOUT) notes.push(FLAG_TEXT[f] ?? f.toLowerCase());
+  for (const f of d.flags) if (f !== EVENT_FLAGS.NO_CHECKOUT) notes.push(wording(group, FLAG_TEXT[f] ?? f.toLowerCase()));
   const text = notes.join(", ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

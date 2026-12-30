@@ -4,6 +4,7 @@ import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { escapeHtml as esc } from "@/lib/attendance/format";
+import { wording, type AttGroup } from "@/lib/attendance/groups";
 import type { LiveRow, RoutePoint } from "@/lib/attendance/live-types";
 
 const POLL_MS = 20_000;
@@ -11,15 +12,15 @@ const COLOR: Record<LiveRow["status"], string> = { ON_SITE: "#059669", AT_PLACE:
 const LABEL: Record<LiveRow["status"], string> = { ON_SITE: "On site", AT_PLACE: "At another place", AWAY: "Away from site", SIGNAL_LOST: "Signal lost", NO_DATA: "Waiting for location" };
 
 /** "At Site B" for a saved place, else the plain status. */
-const statusText = (r: LiveRow) => (r.place && (r.status === "ON_SITE" || r.status === "AT_PLACE") ? `At ${r.place.name}` : LABEL[r.status]);
+const statusText = (r: LiveRow, group: AttGroup) => (r.place && (r.status === "ON_SITE" || r.status === "AT_PLACE") ? `At ${r.place.name}` : wording(group, LABEL[r.status]));
 
 /** The line under the name: a saved place by name, metres only when the place is not known. */
-function whereText(r: LiveRow): string {
+function whereText(r: LiveRow, group: AttGroup): string {
   if (r.place) return r.status === "SIGNAL_LOST" ? `Last seen at ${r.place.name}` : `At ${r.place.name}`;
-  return r.distanceM != null ? `${Math.round(r.distanceM)} m from site` : "Distance unknown";
+  return r.distanceM != null ? `${Math.round(r.distanceM)} m from ${wording(group, "site")}` : "Distance unknown";
 }
 
-export function LiveMapView({ initialRows, enabled, includeTest }: { initialRows: LiveRow[]; enabled: boolean; includeTest: boolean }) {
+export function LiveMapView({ initialRows, enabled, includeTest, group = "SITE" }: { initialRows: LiveRow[]; enabled: boolean; includeTest: boolean; group?: AttGroup }) {
   const [rows, setRows] = useState(initialRows);
   const [paused, setPaused] = useState(false);
   const [updated, setUpdated] = useState(() => new Date());
@@ -31,9 +32,10 @@ export function LiveMapView({ initialRows, enabled, includeTest }: { initialRows
   const routeRef = useRef<L.LayerGroup | null>(null);
   const fittedRef = useRef(false);
 
+  const groupQuery = group === "COMPANY" ? "&group=COMPANY" : "";
   const refresh = useCallback(async () => {
     try {
-      const r = await fetch(`/api/attendance/live${includeTest ? "?test=1" : ""}`, { cache: "no-store" });
+      const r = await fetch(`/api/attendance/live?test=${includeTest ? 1 : 0}${groupQuery}`, { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
       const body = (await r.json()) as { rows: LiveRow[] };
       setRows(body.rows);
@@ -42,7 +44,7 @@ export function LiveMapView({ initialRows, enabled, includeTest }: { initialRows
     } catch {
       setError("Could not refresh. Retrying...");
     }
-  }, [includeTest]);
+  }, [includeTest, groupQuery]);
 
   useEffect(() => {
     if (paused) return;
@@ -82,7 +84,7 @@ export function LiveMapView({ initialRows, enabled, includeTest }: { initialRows
       }
       if (r.last) {
         L.circleMarker([r.last.lat, r.last.lng], { radius: 9, color: "#fff", weight: 2, fillColor: COLOR[r.status], fillOpacity: 1 })
-          .bindTooltip(esc(`${r.name} · ${statusText(r)}`))
+          .bindTooltip(esc(`${r.name} · ${statusText(r, group)}`))
           .on("click", () => setSelected(r.dayId))
           .addTo(layer);
         points.push([r.last.lat, r.last.lng]);
@@ -92,9 +94,9 @@ export function LiveMapView({ initialRows, enabled, includeTest }: { initialRows
       map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 17 });
       fittedRef.current = true;
     }
-  }, [rows]);
+  }, [rows, group]);
 
-  // Draw the chosen supervisor's route.
+  // Draw the chosen person's route.
   useEffect(() => {
     const map = mapRef.current;
     const group = routeRef.current;
@@ -104,7 +106,7 @@ export function LiveMapView({ initialRows, enabled, includeTest }: { initialRows
     let cancelled = false;
     void (async () => {
       try {
-        const r = await fetch(`/api/attendance/live?dayId=${encodeURIComponent(selected)}`, { cache: "no-store" });
+        const r = await fetch(`/api/attendance/live?dayId=${encodeURIComponent(selected)}${groupQuery}`, { cache: "no-store" });
         if (!r.ok || cancelled) return;
         const body = (await r.json()) as { route: RoutePoint[] };
         if (cancelled || body.route.length === 0) return;
@@ -120,7 +122,7 @@ export function LiveMapView({ initialRows, enabled, includeTest }: { initialRows
     return () => {
       cancelled = true;
     };
-  }, [selected]);
+  }, [selected, groupQuery]);
 
   function focus(r: LiveRow) {
     setSelected((cur) => (cur === r.dayId ? null : r.dayId));
@@ -144,10 +146,10 @@ export function LiveMapView({ initialRows, enabled, includeTest }: { initialRows
               <button type="button" onClick={() => focus(r)} className="block w-full text-left">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium">{r.name}</span>
-                  <span className="rounded-full px-2 py-0.5 text-xs font-medium text-white" style={{ background: COLOR[r.status] }}>{statusText(r)}</span>
+                  <span className="rounded-full px-2 py-0.5 text-xs font-medium text-white" style={{ background: COLOR[r.status] }}>{statusText(r, group)}</span>
                 </div>
                 <div className="text-xs text-muted-foreground">{r.siteName} · in {r.checkInClock}</div>
-                <div className="mt-1 text-sm">{whereText(r)} · {r.ago}</div>
+                <div className="mt-1 text-sm">{whereText(r, group)} · {r.ago}</div>
                 {r.phoneNote && (r.status === "NO_DATA" || r.status === "SIGNAL_LOST") && <div className="mt-1 text-xs text-muted-foreground">{r.phoneNote}</div>}
                 {r.fakeGps && <div className="mt-1 text-xs font-medium text-red-700">Fake GPS was detected today</div>}
               </button>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Role } from "@prisma/client";
-import { canSeeModule, landingPathForRole, type AppModule } from "./role-access";
+import { attendanceHome, canSeeModule, isAttendancePath, isCompanyEmployee, landingPathForRole, seesOnlyAttendance, type AppModule } from "./role-access";
 
 const NO_BOQ_ROLES: Role[] = ["SALES", "LEGAL", "CULINARY", "MARKETING"];
 const ONBOARDING_ROLES: Role[] = ["ADMIN", "SALES", "LEGAL", "ACCOUNTS", "MANAGEMENT"];
@@ -106,13 +106,42 @@ describe("role-access — Attendance", () => {
     expect(all.filter((m) => canSeeModule("SITE_SUPERVISOR", m))).toEqual(["attendance"]);
     expect(landingPathForRole("SITE_SUPERVISOR")).toBe("/attendance");
   });
-  it("Attendance is visible to Admin and Site Supervisor only", () => {
+  it("Attendance is visible to Admin, Site Supervisor and Management (company side), and to anyone switched ON as an employee", () => {
     const roles: Role[] = [
       "FRANCHISEE", "SALES", "LEGAL", "INTERIORS", "PROJECT_MANAGER", "ACCOUNTS",
       "HR", "CULINARY", "MARKETING", "OPERATIONS", "MANAGEMENT", "ADMIN", "SITE_SUPERVISOR",
     ];
     for (const role of roles) {
-      expect(canSeeModule(role, "attendance"), role).toBe(role === "ADMIN" || role === "SITE_SUPERVISOR");
+      expect(canSeeModule(role, "attendance"), role).toBe(["ADMIN", "SITE_SUPERVISOR", "MANAGEMENT"].includes(role));
+      expect(canSeeModule(role, "attendance", true), role).toBe(true);
     }
+  });
+});
+
+describe("role-access: company employees", () => {
+  const on = (role: Role) => ({ role, companyAttendance: true });
+  it("a supervisor is never a company employee, even with the switch on", () => {
+    expect(isCompanyEmployee(on("SITE_SUPERVISOR"))).toBe(false);
+    expect(isCompanyEmployee(on("SALES"))).toBe(true);
+    expect(isCompanyEmployee({ role: "SALES" })).toBe(false);
+  });
+  it("Attendance opens on the right side for each person", () => {
+    expect(attendanceHome(on("ADMIN"))).toBe("/attendance");
+    expect(attendanceHome({ role: "SITE_SUPERVISOR" })).toBe("/attendance");
+    expect(attendanceHome({ role: "MANAGEMENT" })).toBe("/attendance/company");
+    expect(attendanceHome(on("FRANCHISEE"))).toBe("/attendance/company/me");
+  });
+  it("inside the app an employee sees only Attendance, except an Admin; in a browser only a franchisee still onboarding", () => {
+    expect(seesOnlyAttendance(on("SALES"), true)).toBe(true);
+    expect(seesOnlyAttendance(on("SALES"), false)).toBe(false);
+    expect(seesOnlyAttendance(on("ADMIN"), true)).toBe(false);
+    expect(seesOnlyAttendance({ role: "SALES" }, true)).toBe(false);
+    expect(seesOnlyAttendance({ ...on("FRANCHISEE"), onboardingStatus: "AWAITING_KYC_PAYMENT" }, false)).toBe(true);
+    expect(seesOnlyAttendance({ ...on("FRANCHISEE"), onboardingStatus: "LOI_COMPLETE" }, false)).toBe(false);
+  });
+  it("knows attendance pages from look-alikes", () => {
+    expect(isAttendancePath("/attendance")).toBe(true);
+    expect(isAttendancePath("/attendance/company/me")).toBe(true);
+    expect(isAttendancePath("/attendance-x")).toBe(false);
   });
 });

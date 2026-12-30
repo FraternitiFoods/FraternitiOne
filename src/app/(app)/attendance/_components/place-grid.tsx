@@ -10,10 +10,12 @@ import { deleteAttPlace, saveAttPlace, saveSiteGeo, saveSiteGeoManual, saveSiteR
 import { LocationForm, type LocationValues } from "./location-form";
 
 export type PlaceItem = { id: string; name: string; geo: { lat: number; lng: number; radiusM: number; setByName: string; setAt: string } | null };
-type Kind = "site" | "place";
+/** `office`: a place company employees check in at. */
+type Kind = "site" | "place" | "office";
+const NOUN: Record<Kind, string> = { site: "site", place: "location", office: "office" };
 
 function saveItem(kind: Kind, id: string | null, v: LocationValues): Promise<ActionResult> {
-  if (kind === "place") return saveAttPlace({ id, ...v });
+  if (kind !== "site") return saveAttPlace({ id, ...v }, kind === "office");
   const siteId = id ?? "";
   if (!v.point) return saveSiteRadius(siteId, v.radiusM);
   const { lat, lng, accuracyM } = v.point;
@@ -54,7 +56,7 @@ function PlaceCard({ item, kind, defaultRadiusM }: { item: PlaceItem; kind: Kind
       </div>
       {editing ? (
         <LocationForm
-          name={kind === "place" ? name : null}
+          name={kind !== "site" ? name : null}
           hasPoint={!!geo}
           radiusM={geo?.radiusM ?? defaultRadiusM}
           onSave={async (v) => {
@@ -83,7 +85,7 @@ function PlaceCard({ item, kind, defaultRadiusM }: { item: PlaceItem; kind: Kind
               Open in Maps
             </a>
           )}
-          {kind === "place" && (
+          {kind !== "site" && (
             <Button type="button" size="icon-sm" variant="destructive" aria-label={`Delete ${name}`} onClick={() => setConfirming(true)} className="ml-auto">
               <Trash2 />
             </Button>
@@ -94,7 +96,7 @@ function PlaceCard({ item, kind, defaultRadiusM }: { item: PlaceItem; kind: Kind
   );
 }
 
-/** The card grid of the Sites and Other Locations tabs. Missing GPS points come first. */
+/** The card grid of the Sites, Other Locations and Offices tabs. Missing GPS points come first. */
 export function PlaceGrid({ items, kind, defaultRadiusM }: { items: PlaceItem[]; kind: Kind; defaultRadiusM: number }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -112,19 +114,19 @@ export function PlaceGrid({ items, kind, defaultRadiusM }: { items: PlaceItem[];
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input type="search" aria-label="Search by name" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" className="pl-8" />
         </div>
-        {kind === "place" && !adding && (
-          <Button type="button" onClick={() => setAdding(true)}><Plus /> Add location</Button>
+        {kind !== "site" && !adding && (
+          <Button type="button" onClick={() => setAdding(true)}><Plus /> Add {NOUN[kind]}</Button>
         )}
       </div>
       {adding && (
         <div className="rounded-xl border border-l-4 border-l-blue-500 bg-card p-4 shadow-sm">
-          <h2 className="mb-2 font-semibold">New location</h2>
+          <h2 className="mb-2 font-semibold">New {NOUN[kind]}</h2>
           <LocationForm
             name=""
             hasPoint={false}
             radiusM={defaultRadiusM}
             onSave={async (v) => {
-              const r = await saveItem("place", null, v);
+              const r = await saveItem(kind, null, v);
               if (r.ok) {
                 toast.success(`${v.name.trim()}: added.`);
                 router.refresh();
@@ -139,7 +141,7 @@ export function PlaceGrid({ items, kind, defaultRadiusM }: { items: PlaceItem[];
         !adding && (
           <div className="rounded-xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
             <MapPin className="mx-auto mb-2 size-8 text-blue-500" />
-            {q ? "Nothing matches this search." : kind === "place" ? "No other locations yet. Add your office or warehouse, and the Live Map will show it by name." : "No active sites."}
+            {q ? "Nothing matches this search." : kind === "place" ? "No other locations yet. Add your office or warehouse, and the Live Map will show it by name." : kind === "office" ? "No offices yet. Add your office with its GPS point, then switch employees ON." : "No active sites."}
           </div>
         )
       ) : (

@@ -42,6 +42,22 @@ describe("sendReminders", () => {
   });
 });
 
+describe("company employees", () => {
+  const person = (id: string) => ({ id, name: id, email: `${id}@x.in`, attSites: [], attOffices: [{ office: { name: "Head Office" } }] });
+  it("asks for switched-on people who are not on leave, uses its own mail keys and stamps its own settings row", async () => {
+    m.users.mockResolvedValue([person("ravi")]);
+    await sendReminders("CHECK_IN", now, "COMPANY");
+    const day = new Date("2026-12-29T00:00:00Z");
+    // A second-half leave still means "come in the morning", so only full-day and first-half leaves are left out.
+    expect(m.users.mock.calls[0][0].where).toMatchObject({
+      companyAttendance: true, isActive: true, isTestSupervisor: false,
+      attLeaves: { none: { status: "APPROVED", fromDate: { lte: day }, toDate: { gte: day }, OR: [{ half: null }, { half: "FIRST" }] } },
+    });
+    expect(m.sendEmail.mock.calls[0][0].idempotencyKey).toBe("att-company-CHECK_IN-2026-12-29-ravi");
+    expect(m.update.mock.calls[0][0].where).toEqual({ id: "company" });
+  });
+});
+
 describe("buildReminder", () => {
   it("names the person and the site, and escapes the HTML", () => {
     const mail = buildReminder("CHECK_IN", { name: "<i>Ravi</i>", site: "Indore" });

@@ -36,10 +36,9 @@ export async function POST(request: NextRequest) {
   if (!body.ok) return NextResponse.json({ ok: false }, { status: 400 });
 
   await ensureDbAwake();
-  const settings = await getAttendanceSettings();
-  if (!settings.liveTrackingEnabled) return stop(403);
   const day = await findTrackedDay(m[1]);
   if (!day) return stop(401);
+  if (!(await getAttendanceSettings(day.group)).liveTrackingEnabled) return stop(403);
 
   const now = new Date();
   const stored = body.points.length > 0 ? await storePings(day, body.points, now) : 0;

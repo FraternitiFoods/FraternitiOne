@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { login, type LoginState } from "./actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -63,7 +63,8 @@ export function LoginForm({ next, simple = false }: { next?: string; simple?: bo
 }
 
 /**
- * Supervisor app login: mobile number + password only, big targets, Hinglish. React clears the form fields after a form action, so the number is put back by hand after a wrong password. Only the number is
+ * App login. Supervisors: mobile number + password only, big targets, Hinglish. Office staff tap the small button below for email or
+ * username, in English (remembered, because their saved login has letters in it). React clears the form fields after a form action, so the number is put back by hand after a wrong password. Only the number is
  * remembered on the phone (never the password).
  */
 function SimpleLoginForm({
@@ -79,6 +80,7 @@ function SimpleLoginForm({
 }) {
   const numberRef = useRef<HTMLInputElement>(null);
   const lastTyped = useRef("");
+  const [office, setOffice] = useState(false);
 
   // On open: fill the remembered number into the field (DOM only, no state) and focus the password, else the number.
   useEffect(() => {
@@ -89,6 +91,9 @@ function SimpleLoginForm({
       // storage blocked: fine, the field just starts empty
     }
     if (saved && numberRef.current) numberRef.current.value = saved;
+    // Read once from the phone's storage when the screen opens.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (/[a-z@]/i.test(saved)) setOffice(true);
     document.getElementById(saved ? "password" : "identifier")?.focus();
   }, []);
 
@@ -116,16 +121,17 @@ function SimpleLoginForm({
 
       <div className="space-y-2">
         <Label htmlFor="identifier" className="text-base">
-          Mobile number
+          {office ? "Email or username" : "Mobile number"}
         </Label>
         <Input
           id="identifier"
           name="identifier"
           type="text"
-          inputMode="tel"
+          inputMode={office ? "email" : "tel"}
+          autoCapitalize="none"
           autoComplete="username"
           required
-          placeholder="98765 43210"
+          placeholder={office ? "you@fraterniti.co.in" : "98765 43210"}
           ref={numberRef}
           className="h-14 rounded-xl px-4 text-lg md:text-lg"
         />
@@ -154,10 +160,24 @@ function SimpleLoginForm({
       </div>
 
       <Button type="submit" className="h-14 w-full rounded-xl text-lg font-semibold" disabled={pending}>
-        {pending ? "Ruko…" : "Login karo"}
+        {office ? (pending ? "Signing in…" : "Log in") : pending ? "Ruko…" : "Login karo"}
       </Button>
 
-      <p className="text-center text-base text-muted-foreground">Password bhool gaye? Apne manager se baat karo.</p>
+      <p className="text-center text-base text-muted-foreground">{office ? "Forgot your password? Ask Admin." : "Password bhool gaye? Apne manager se baat karo."}</p>
+
+      <button
+        type="button"
+        className="mx-auto block min-h-11 px-3 text-sm text-muted-foreground underline underline-offset-4"
+        onClick={() => {
+          setOffice((o) => !o);
+          if (numberRef.current) {
+            numberRef.current.value = "";
+            numberRef.current.focus();
+          }
+        }}
+      >
+        {office ? "Site supervisor? Use mobile number" : "Office staff? Use email or username"}
+      </button>
     </form>
   );
 }

@@ -347,6 +347,11 @@ export async function deleteUser(
     }
   }
 
+  // Deleting the account would take its attendance history with it.
+  if ((await db.attDay.count({ where: { userId } })) > 0) {
+    return { error: "Can't delete: this person has attendance records. Deactivate the account instead, the history stays." };
+  }
+
   try {
     await db.$transaction(async (tx) => {
       await writeAuditEvent(tx, {

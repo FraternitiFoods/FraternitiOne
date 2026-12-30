@@ -6,7 +6,7 @@ import { db, ensureDbAwake } from "@/lib/db";
 import { verifyPassword, requireUser } from "@/lib/auth";
 import { createSession, deleteSession } from "@/lib/session";
 import { writeAuditEvent } from "@/lib/audit";
-import { isExternalRole, landingPathForRole } from "@/lib/role-access";
+import { isCompanyEmployee, isExternalRole, landingPathForRole, MY_ATTENDANCE_PATH } from "@/lib/role-access";
 import { normalizeMobile } from "@/lib/attendance/mobile";
 import { createRateLimiter } from "@/lib/onboarding/chat-rate-limit";
 import { headers } from "next/headers";
@@ -59,9 +59,12 @@ export async function login(
     where: { OR: [{ email: identifier }, { username: identifier }, ...(mobile ? [{ username: mobile }] : [])] },
   });
 
+  // Someone who typed an email or username is office staff, so they get the English messages even in the app.
+  const hinglish = inApp && !/[a-z@]/i.test(identifier);
+
   if (user && user.loginLockedUntil && user.loginLockedUntil > new Date()) {
     return {
-      error: inApp
+      error: hinglish
         ? "Bahut galat try ho gaye. 15 minute baad dobara karo ya manager ko call karo."
         : "Too many wrong attempts. This account is locked for 15 minutes — try again later.",
     };
@@ -90,8 +93,11 @@ export async function login(
         });
       }
     }
-    return { error: inApp ? "Number ya password galat hai." : "Incorrect email/username or password." };
+    return { error: hinglish ? "Number ya password galat hai." : "Incorrect email/username or password." };
   }
+
+  // An office employee in the Android app only marks attendance there, so they stay logged in like a supervisor. Admins keep the normal 7 days.
+  const appEmployee = inApp && isCompanyEmployee(user);
 
   // The three writes do not depend on each other, so they run together (fewer database round trips = faster login).
   // The counter reset is skipped in the usual case where there is nothing to reset.
@@ -99,7 +105,7 @@ export async function login(
     user.loginFailedAttempts !== 0 || user.loginLockedUntil
       ? db.user.update({ where: { id: user.id }, data: { loginFailedAttempts: 0, loginLockedUntil: null } })
       : null,
-    createSession(user.id, user.role),
+    createSession(user.id, user.role, appEmployee && user.role !== "ADMIN"),
     writeAuditEvent(db, {
       actor: { id: user.id, name: user.name, email: user.email, role: user.role },
       entityType: "User",
@@ -110,7 +116,7 @@ export async function login(
 
   // A franchisee's landing depends on their onboarding status, which login
   // doesn't load — send them via `/` (RootPage knows it) instead of another query.
-  const destination = next && next.startsWith("/") ? next : isExternalRole(user.role) ? "/" : landingPathForRole(user.role);
+  const destination = appEmployee ? MY_ATTENDANCE_PATH : next && next.startsWith("/") ? next : isExternalRole(user.role) ? "/" : landingPathForRole(user.role);
   redirect(destination);
 }
 
