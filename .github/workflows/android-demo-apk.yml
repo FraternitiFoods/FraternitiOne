@@ -1,0 +1,82 @@
+name: Android DEMO APK
+
+# Builds the demo copy of the supervisor app: same code as the real one, but it opens the owner's laptop (pnpm dev + ngrok, preview database).
+# Separate from android-apk.yml on purpose, so nothing here can touch the live app or its download (apk/latest.apk).
+# By hand only. Needs the repository variable DEMO_APP_URL (https://<your fixed domain>.ngrok-free.app), or the input below.
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: "Address the demo app opens (leave empty to use the DEMO_APP_URL variable)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  demo-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: android-app/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Turn it into the demo app
+        env:
+          DEMO_URL: ${{ inputs.app_url || vars.DEMO_APP_URL }}
+        run: node ../scripts/make-demo-app.mjs . "$DEMO_URL"
+
+      - name: Install web dependencies and sync Capacitor
+        run: |
+          npm ci
+          npx cap sync android
+
+      - name: Accept Android SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Fixed signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tracker.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/tracker.jks" >> "$GITHUB_ENV"
+
+      - name: Build debug APK
+        working-directory: android-app/android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Publish to storage for fraterniti.one/demo-app
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+          B2_ENDPOINT: ${{ secrets.B2_ENDPOINT }}
+          B2_BUCKET_NAME: ${{ secrets.B2_BUCKET_NAME }}
+          # Backblaze B2 rejects the newer default checksum headers of AWS CLI v2.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          ENDPOINT="$B2_ENDPOINT"
+          case "$ENDPOINT" in http*) ;; *) ENDPOINT="https://$ENDPOINT" ;; esac
+          export AWS_DEFAULT_REGION="$(echo "$ENDPOINT" | sed -E 's#^https?://s3\.([^.]+)\..*#\1#')"
+          CODE="$(grep -E '^\s*versionCode' android/app/build.gradle | head -1 | tr -dc '0-9')"
+          NAME="$(grep -E '^\s*versionName' android/app/build.gradle | head -1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          echo "{\"versionCode\":$CODE,\"versionName\":\"$NAME\"}" > "$RUNNER_TEMP/version.json"
+          aws s3 cp android/app/build/outputs/apk/debug/app-debug.apk "s3://$B2_BUCKET_NAME/apk/demo.apk" --endpoint-url "$ENDPOINT" --content-type application/vnd.android.package-archive
+          aws s3 cp "$RUNNER_TEMP/version.json" "s3://$B2_BUCKET_NAME/apk/demo-version.json" --endpoint-url "$ENDPOINT" --content-type application/json
