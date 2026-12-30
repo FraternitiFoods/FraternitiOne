@@ -157,3 +157,8 @@ Every Attendance change (live tracking, supervisor app, sheet sync, admin pages)
 - **What:** `/demo-app` + `/api/demo-app/download` (Admin only), `scripts/make-demo-app.mjs` (own app id, name "Fraterniti DEMO", orange icon, demo address; refuses fraterniti.one), manual workflow "Android DEMO APK" -> `apk/demo.apk`. The live workflow, `android-app/` and `apk/latest.apk` are untouched. The "new version" banner is off under `pnpm dev`, because its link installs the live app.
 - **Verified:** typecheck, lint, tests, `next build`; the demo script on a throwaway copy. **Not verified:** the APK build itself (runs only on GitHub, after a push) and nothing on a phone.
 - **Needs a human:** GitHub variable `DEMO_APP_URL` = `https://overcook-outcast-dismount.ngrok-free.dev` (not set yet); push; run the workflow once; install on a phone.
+
+### 2026-12-30 (night) - Places + demo app deployed
+- **What:** migration `20261230120000_attendance_places` applied on prod (with owner yes), then `new-main` pushed (`e176b77..f025b2b`).
+- **Verified:** typecheck, lint (0 errors), 790 tests; `AttPlace` on prod answers (0 rows); both Vercel deploys success; fraterniti.one `/api/health` and `/login` return 200. **Not verified:** no browser pass, no phone, no real email.
+- **Needs a human:** click-through of Settings, Sites, Other Locations, Live Map, Today and the supervisor screen on the live site. Demo APK still pending (GitHub variable `DEMO_APP_URL`, then the "Android DEMO APK" workflow).
