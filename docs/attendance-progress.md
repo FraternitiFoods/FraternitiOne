@@ -177,3 +177,4 @@ Every Attendance change (live tracking, supervisor app, sheet sync, admin pages)
 - **Speed measured** (preview DB from the owner's PC, supervisor vs employee): check in 10 vs 11 queries (about 0.9-1.1 s both), Today 3 vs 4 (456 vs 460 ms), Month 3 vs 4 (182 vs 92 ms). The extra one is the leave lookup, run in parallel.
 - **Not verified:** no browser or phone pass (real camera, GPS, app login, Live Map drawing, the look itself). No company email and no company sheet push was sent.
 - **Needs a human:** add the office, switch people ON, try one Android phone, turn emails on, create the second Google Sheet ([setup](attendance-sheet-setup.md)).
+- **Deployed 2026-12-31 (night):** both migrations applied to `fraterniti-one-prod` (13 supervisor days unchanged, nobody switched ON, company emails OFF), then `new-main` pushed (`ce9de60`). Vercel deploy succeeded; `/api/health` and `/login` 200, attendance pages ask for login, the live API answers 401 without one.
