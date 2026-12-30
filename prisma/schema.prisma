@@ -1807,6 +1807,21 @@ model AttSiteGeo {
   setAt     DateTime @default(now())
 }
 
+/// A saved place that is not a site (office, warehouse ...). Only used to name where a tracked supervisor is ("At Head Office").
+model AttPlace {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  lat       Float
+  lng       Float
+  radiusM   Int      @default(200)
+  /// Null when the point came from a pasted link instead of GPS.
+  accuracyM Float?
+  setById   String?
+  setByName String
+  setAt     DateTime @default(now())
+  createdAt DateTime @default(now())
+}
+
 model AttSupervisorSite {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)

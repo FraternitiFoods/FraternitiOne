@@ -8,7 +8,7 @@ import { writeAuditEvent } from "@/lib/audit";
 import * as adminStore from "@/lib/attendance/admin-store";
 import { requireUser } from "@/lib/auth";
 import { canUseAttendance, requireAttendanceAdminActor } from "@/lib/attendance/access";
-import { parseGeoInput, parseManualGeoInput, parseSettingsInput, parseSupervisorInput } from "@/lib/attendance/input";
+import { parseGeoInput, parseMailSettingsInput, parseManualGeoInput, parsePlaceInput, parseRadiusInput, parseSettingsInput, parseSupervisorInput, type MailCard, type MailSettingsInput, type SettingsInput } from "@/lib/attendance/input";
 import { resolveMapsLink } from "@/lib/attendance/maps-link";
 import { sendTestAccountsReport } from "@/lib/attendance/accounts-report";
 import { sendTestSummary } from "@/lib/attendance/daily-summary";
@@ -93,26 +93,116 @@ export async function saveSiteGeoManual(raw: unknown): Promise<ActionResult> {
   });
 }
 
+/** Only the radius of a site that already has a point (the point and how it was set stay as they are). */
+export async function saveSiteRadius(siteId: string, radius: unknown): Promise<ActionResult> {
+  return guarded(async () => {
+    const admin = await requireAttendanceAdminActor();
+    const parsed = parseRadiusInput(radius);
+    if (!parsed.ok) return fail(parsed.error);
+    if (typeof siteId !== "string") return fail(GENERIC);
+    const old = await db.attSiteGeo.findUnique({ where: { siteId } });
+    if (!old) return fail("Set the location first.");
+    await db.$transaction(async (tx) => {
+      await tx.attSiteGeo.update({ where: { siteId }, data: { radiusM: parsed.radiusM } });
+      await writeAuditEvent(tx, { actor: admin, entityType: "AttSiteGeo", entityId: siteId, action: "UPDATE", oldValue: { radiusM: old.radiusM }, newValue: { radiusM: parsed.radiusM }, reference: "Radius changed" });
+    });
+    revalidatePath("/attendance/sites");
+    return { ok: true };
+  });
+}
+
+/** Other Locations (office, warehouse ...): add one, or change its name / point / radius. */
+export async function saveAttPlace(raw: unknown): Promise<ActionResult> {
+  return guarded(async () => {
+    const admin = await requireAttendanceAdminActor();
+    const parsed = parsePlaceInput(raw);
+    if (!parsed.ok) return fail(parsed.error);
+    const { id, name, radiusM, point } = parsed.data;
+    const sameName = { equals: name, mode: "insensitive" as const };
+    const [old, twin, site] = await Promise.all([
+      id ? db.attPlace.findUnique({ where: { id } }) : null,
+      db.attPlace.findFirst({ where: { name: sameName, ...(id ? { id: { not: id } } : {}) }, select: { id: true } }),
+      db.site.findFirst({ where: { name: sameName }, select: { id: true } }),
+    ]);
+    if (id && !old) return fail("Location not found. Refresh the page.");
+    if (twin) return fail("A location with this name already exists.");
+    if (site) return fail("A site already has this name. Set its location in the Sites tab, or use another name.");
+    const moved = point ? { ...point, setById: admin.id, setByName: admin.name, setAt: new Date() } : {};
+    try {
+      await db.$transaction(async (tx) => {
+        const saved = old
+          ? await tx.attPlace.update({ where: { id: old.id }, data: { name, radiusM, ...moved } })
+          : await tx.attPlace.create({ data: { name, radiusM, ...point!, setById: admin.id, setByName: admin.name } });
+        await writeAuditEvent(tx, {
+          actor: admin,
+          entityType: "AttPlace",
+          entityId: saved.id,
+          action: old ? "UPDATE" : "CREATE",
+          oldValue: old ? { name: old.name, lat: old.lat, lng: old.lng, radiusM: old.radiusM } : null,
+          newValue: { name, lat: saved.lat, lng: saved.lng, radiusM, accuracyM: saved.accuracyM },
+          reference: "Attendance > Other Locations",
+        });
+      });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return fail("A location with this name already exists.");
+      throw e;
+    }
+    revalidatePath("/attendance", "layout");
+    return { ok: true };
+  });
+}
+
+export async function deleteAttPlace(id: string): Promise<ActionResult> {
+  return guarded(async () => {
+    const admin = await requireAttendanceAdminActor();
+    if (typeof id !== "string") return fail(GENERIC);
+    const old = await db.attPlace.findUnique({ where: { id } });
+    if (!old) return fail("Location not found. Refresh the page.");
+    await db.$transaction(async (tx) => {
+      await tx.attPlace.delete({ where: { id } });
+      await writeAuditEvent(tx, {
+        actor: admin, entityType: "AttPlace", entityId: id, action: "DELETE",
+        oldValue: { name: old.name, lat: old.lat, lng: old.lng, radiusM: old.radiusM },
+        reference: "Attendance > Other Locations",
+      });
+    });
+    revalidatePath("/attendance", "layout");
+    return { ok: true };
+  });
+}
+
+async function persistSettings(admin: Awaited<ReturnType<typeof requireAttendanceAdminActor>>, d: SettingsInput | MailSettingsInput, reference: string): Promise<ActionResult> {
+  await db.$transaction(async (tx) => {
+    const old = await tx.attSetting.findUnique({ where: { id: "default" } });
+    await tx.attSetting.upsert({ where: { id: "default" }, create: { id: "default", ...d }, update: d });
+    await writeAuditEvent(tx, {
+      actor: admin,
+      entityType: "AttSetting",
+      entityId: "default",
+      action: "UPDATE",
+      oldValue: old ? (JSON.parse(JSON.stringify(old)) as Prisma.InputJsonValue) : null,
+      newValue: d as unknown as Prisma.InputJsonValue,
+      reference,
+    });
+  });
+  revalidatePath("/attendance/settings");
+  return { ok: true };
+}
+
 export async function saveAttendanceSettings(raw: unknown): Promise<ActionResult> {
   return guarded(async () => {
     const admin = await requireAttendanceAdminActor();
     const parsed = parseSettingsInput(raw);
-    if (!parsed.ok) return fail(parsed.error);
-    const d = parsed.data;
-    await db.$transaction(async (tx) => {
-      const old = await tx.attSetting.findUnique({ where: { id: "default" } });
-      await tx.attSetting.upsert({ where: { id: "default" }, create: { id: "default", ...d }, update: d });
-      await writeAuditEvent(tx, {
-        actor: admin,
-        entityType: "AttSetting",
-        entityId: "default",
-        action: "UPDATE",
-        oldValue: old ? (JSON.parse(JSON.stringify(old)) as Prisma.InputJsonValue) : null,
-        newValue: d as unknown as Prisma.InputJsonValue,
-      });
-    });
-    revalidatePath("/attendance/settings");
-    return { ok: true };
+    return parsed.ok ? persistSettings(admin, parsed.data, "Attendance > Settings") : fail(parsed.error);
+  });
+}
+
+/** One email card of the Settings page: writes only that card's fields. */
+export async function saveAttendanceMailSettings(card: MailCard, raw: unknown): Promise<ActionResult> {
+  return guarded(async () => {
+    const admin = await requireAttendanceAdminActor();
+    const parsed = parseMailSettingsInput(card, raw);
+    return parsed.ok ? persistSettings(admin, parsed.data, `Attendance > Settings > Emails (${card})`) : fail(parsed.error);
   });
 }
 
@@ -323,7 +413,7 @@ export async function acceptAttendanceConsent(): Promise<ActionResult> {
       entityType: "AttConsent",
       entityId: user.id,
       action: "CREATE",
-      newValue: { accepted: "camera+location only at Check In / Presence / Check Out taps" },
+      newValue: { accepted: "camera+location only at Check In / Check Out taps" },
     });
     return { ok: true };
   });

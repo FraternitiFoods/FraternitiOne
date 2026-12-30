@@ -47,12 +47,14 @@ export function DayTable({ rows, showDate = false, actions }: { rows: DayRow[]; 
                 </div>
                 <div className="text-xs text-muted-foreground">{r.hoursWorked != null ? `${r.hoursWorked} h · ` : ""}{r.dayType ? TYPE_LABEL[r.dayType] : r.status}{r.late ? " · late" : ""}</div>
                 {r.tracking && (
-                  <div className={`mt-1 text-xs font-medium ${r.tracking.status === "SIGNAL_LOST" ? "text-red-700" : r.tracking.status === "AWAY" ? "text-amber-700" : "text-emerald-700"}`}>
+                  <div className={`mt-1 text-xs font-medium ${r.tracking.status === "SIGNAL_LOST" ? "text-red-700" : r.tracking.status === "AWAY" ? "text-amber-700" : r.tracking.status === "AT_PLACE" ? "text-blue-700" : "text-emerald-700"}`}>
                     {r.tracking.status === "SIGNAL_LOST"
-                      ? `Signal lost · ${r.tracking.ago}`
+                      ? `Signal lost · ${r.tracking.placeName ? `last seen at ${r.tracking.placeName} · ` : ""}${r.tracking.ago}`
                       : r.tracking.status === "NO_DATA"
                         ? "Waiting for location"
-                        : `${r.tracking.distanceM != null ? `${Math.round(r.tracking.distanceM)} m from site` : "On map"}${r.tracking.status === "AWAY" ? " · away" : ""} · ${r.tracking.ago}`}
+                        : r.tracking.placeName
+                          ? `At ${r.tracking.placeName} · ${r.tracking.ago}`
+                          : `${r.tracking.distanceM != null ? `${Math.round(r.tracking.distanceM)} m from site` : "On map"}${r.tracking.status === "AWAY" ? " · away" : ""} · ${r.tracking.ago}`}
                     {(r.tracking.status === "NO_DATA" || r.tracking.status === "SIGNAL_LOST") && r.tracking.phoneNote && <span className="block font-normal text-muted-foreground">{r.tracking.phoneNote}</span>}
                   </div>
                 )}

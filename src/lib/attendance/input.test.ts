@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseGeoInput, parseManualGeoInput, parseSettingsInput, parseSupervisorInput } from "./input";
+import { parseGeoInput, parseMailSettingsInput, parseManualGeoInput, parsePlaceInput, parseSettingsInput, parseSupervisorInput } from "./input";
 
 const geo = { siteId: "s1", lat: "26.8467", lng: "80.9462", accuracyM: "12.4", radiusM: "200" };
 
@@ -22,24 +22,17 @@ const settings = {
   shiftStart: "09:30", lateAfterMinutes: 0, halfDayMinHours: 4, fullDayMinHours: 7, radiusDefaultM: 200, weakGpsAccuracyM: 100,
   photoRetentionDays: 90, selfieRequired: true, deviceLock: true, allowWithoutLocation: false, adminCanMark: false,
   presenceWindows: [{ start: "15:30", end: "17:00" }, { start: "12:00", end: "13:30" }],
-  summaryEmails: ["Admin@Fraterniti.co.in", "admin@fraterniti.co.in"],
-  summaryEnabled: true, summaryHour: 22, remindersEnabled: true, checkInReminderHour: 8, checkOutReminderHour: 20,
-  accountsReportEnabled: true, accountsEmails: ["accounts@fraterniti.co.in"],
 };
 
 describe("parseSettingsInput", () => {
   it("accepts defaults and sorts windows", () => {
     const r = parseSettingsInput(settings);
-    expect(r.ok && r.data.presenceWindows[0].start).toBe("12:00");
-    expect(r.ok && r.data.summaryEmails).toEqual(["admin@fraterniti.co.in"]);
-    expect(parseSettingsInput({ ...settings, summaryEmails: ["not-an-email"] }).ok).toBe(false);
+    expect(r.ok && r.data.presenceWindows?.[0].start).toBe("12:00");
   });
-  it("accepts only mail hours the clock covers, and a morning reminder before the evening one", () => {
-    expect(parseSettingsInput({ ...settings, summaryHour: 23 }).ok).toBe(true);
-    expect(parseSettingsInput({ ...settings, summaryHour: 24 }).ok).toBe(false);
-    expect(parseSettingsInput({ ...settings, summaryHour: 5 }).ok).toBe(false);
-    expect(parseSettingsInput({ ...settings, checkInReminderHour: 20 }).ok).toBe(false);
-    expect(parseSettingsInput({ ...settings, accountsEmails: ["nope"] }).ok).toBe(false);
+  it("never writes the presence windows when they are left out", () => {
+    const r = parseSettingsInput({ ...settings, presenceWindows: undefined });
+    expect(r.ok && r.data.presenceWindows).toBeUndefined();
+    expect(parseSettingsInput({ ...settings, presenceWindows: undefined, halfDayMinHours: 8 }).ok).toBe(false);
   });
   it("rejects overlapping, reversed or malformed windows and half > full", () => {
     expect(parseSettingsInput({ ...settings, presenceWindows: [{ start: "12:00", end: "14:00" }, { start: "13:00", end: "15:00" }] }).ok).toBe(false);
@@ -73,5 +66,44 @@ describe("parseManualGeoInput", () => {
     expect(parseManualGeoInput({ siteId: "s1", lat: 95, lng: 75, radiusM: 200 }).ok).toBe(false);
     expect(parseManualGeoInput({ siteId: "s1", lat: 22, lng: 75, radiusM: 50 }).ok).toBe(false);
     expect(parseManualGeoInput({ siteId: "s1", lat: 0, lng: 0, radiusM: 200 }).ok).toBe(false);
+  });
+});
+
+describe("parseMailSettingsInput", () => {
+  const summary = { summaryEnabled: true, summaryHour: 22, summaryEmails: ["Admin@Fraterniti.co.in", "admin@fraterniti.co.in"] };
+  const reminders = { remindersEnabled: true, checkInReminderHour: 8, checkOutReminderHour: 20 };
+  it("returns only the fields of its own card", () => {
+    const r = parseMailSettingsInput("SUMMARY", { ...summary, accountsEmails: ["x@y.co"], adminCanMark: true });
+    expect(r.ok && r.data).toEqual({ summaryEnabled: true, summaryHour: 22, summaryEmails: ["admin@fraterniti.co.in"] });
+  });
+  it("checks addresses, hours and the order of the reminders", () => {
+    expect(parseMailSettingsInput("SUMMARY", { ...summary, summaryEmails: ["nope"] }).ok).toBe(false);
+    expect(parseMailSettingsInput("SUMMARY", { ...summary, summaryHour: 23 }).ok).toBe(true);
+    expect(parseMailSettingsInput("SUMMARY", { ...summary, summaryHour: 24 }).ok).toBe(false);
+    expect(parseMailSettingsInput("SUMMARY", { ...summary, summaryHour: 5 }).ok).toBe(false);
+    expect(parseMailSettingsInput("REMINDERS", reminders).ok).toBe(true);
+    expect(parseMailSettingsInput("REMINDERS", { ...reminders, checkInReminderHour: 20 }).ok).toBe(false);
+    expect(parseMailSettingsInput("ACCOUNTS", { accountsReportEnabled: true, accountsEmails: ["nope"] }).ok).toBe(false);
+  });
+  it("rejects an unknown card", () => {
+    expect(parseMailSettingsInput("toString", {}).ok).toBe(false);
+    expect(parseMailSettingsInput(null, {}).ok).toBe(false);
+  });
+});
+
+describe("parsePlaceInput", () => {
+  const point = { lat: 26.8, lng: 80.9, accuracyM: 12 };
+  it("accepts a GPS point, a pasted point, and a rename without a new point", () => {
+    const r = parsePlaceInput({ id: null, name: " Head Office ", radiusM: "150", point });
+    expect(r.ok && r.data).toMatchObject({ name: "Head Office", radiusM: 150 });
+    expect(parsePlaceInput({ id: null, name: "A", radiusM: 150, point: { ...point, accuracyM: null } }).ok).toBe(true);
+    expect(parsePlaceInput({ id: "p1", name: "B", radiusM: 150, point: null }).ok).toBe(true);
+  });
+  it("rejects no name, no point on a new place, weak GPS, a bad radius and (0,0)", () => {
+    expect(parsePlaceInput({ id: null, name: " ", radiusM: 150, point }).ok).toBe(false);
+    expect(parsePlaceInput({ id: null, name: "A", radiusM: 150, point: null }).ok).toBe(false);
+    expect(parsePlaceInput({ id: null, name: "A", radiusM: 150, point: { ...point, accuracyM: 80 } }).ok).toBe(false);
+    expect(parsePlaceInput({ id: null, name: "A", radiusM: 50, point }).ok).toBe(false);
+    expect(parsePlaceInput({ id: null, name: "A", radiusM: 150, point: { lat: 0, lng: 0, accuracyM: null } }).ok).toBe(false);
   });
 });

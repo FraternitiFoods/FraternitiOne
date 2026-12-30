@@ -3,6 +3,7 @@ import { getAttendanceSettings, windowsOf } from "@/lib/attendance/settings";
 import { hasRealEmail } from "@/lib/attendance/mobile";
 import { db } from "@/lib/db";
 import { HolidaysEditor } from "../_components/holidays-editor";
+import { EmailSettings } from "../_components/email-settings";
 import { SettingsForm } from "../_components/settings-form";
 
 export default async function AttendanceSettingsPage() {
@@ -13,8 +14,6 @@ export default async function AttendanceSettingsPage() {
   return (
     <div className="space-y-5">
     <SettingsForm
-      myEmail={admin.email}
-      noEmailNames={supervisors.filter((u) => !hasRealEmail(u.email)).map((u) => u.name)}
       initial={{
         shiftStart: s.shiftStart,
         lateAfterMinutes: s.lateAfterMinutes,
@@ -29,6 +28,12 @@ export default async function AttendanceSettingsPage() {
         adminCanMark: s.adminCanMark,
         liveTrackingEnabled: s.liveTrackingEnabled,
         presenceWindows: windowsOf(s.presenceWindows),
+      }}
+    />
+    <EmailSettings
+      myEmail={admin.email}
+      noEmailNames={supervisors.filter((u) => !hasRealEmail(u.email)).map((u) => u.name)}
+      initial={{
         summaryEnabled: s.summaryEnabled,
         summaryHour: s.summaryHour,
         summaryEmails: s.summaryEmails,

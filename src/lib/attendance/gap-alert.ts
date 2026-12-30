@@ -3,6 +3,8 @@ import "server-only";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { buildGapEmail } from "./gap-alert-text";
+import { placeOf } from "./places";
+import { loadPlaces } from "./places-data";
 import { getAttendanceSettings } from "./settings";
 import { gapAlertDue, MAX_TRACKING_HOURS } from "./tracking";
 
@@ -20,13 +22,14 @@ export async function sendGapAlerts(now: Date = new Date()): Promise<GapAlertRes
 
   const open = await db.attDay.findMany({
     where: { status: "OPEN", checkOutAt: null, checkInAt: { gte: new Date(now.getTime() - MAX_TRACKING_HOURS * 3_600_000) }, trackingTokenHash: { not: null }, user: { isTestSupervisor: false } },
-    select: { id: true, checkInAt: true, lastPingAt: true, lastDistanceM: true, gapAlertedAt: true, user: { select: { name: true, username: true } }, site: { select: { name: true } } },
+    select: { id: true, siteId: true, lastLat: true, lastLng: true, checkInAt: true, lastPingAt: true, lastDistanceM: true, gapAlertedAt: true, user: { select: { name: true, username: true } }, site: { select: { name: true } } },
   });
   const due = open.filter((d) => gapAlertDue(d, now, settings.signalGapFlagMinutes));
   if (due.length === 0) return { status: "skipped", reason: "none-due", count: 0 };
 
+  const places = await loadPlaces();
   const mail = buildGapEmail(
-    due.map((d) => ({ name: d.user.name, mobile: d.user.username ?? "", siteName: d.site.name, lastPingAt: d.lastPingAt, checkInAt: d.checkInAt, lastDistanceM: d.lastDistanceM })),
+    due.map((d) => ({ name: d.user.name, mobile: d.user.username ?? "", siteName: d.site.name, lastPingAt: d.lastPingAt, checkInAt: d.checkInAt, lastDistanceM: d.lastDistanceM, placeName: d.lastLat != null && d.lastLng != null ? (placeOf({ lat: d.lastLat, lng: d.lastLng }, d.siteId, places)?.name ?? null) : null })),
     now,
     settings.signalGapFlagMinutes,
   );

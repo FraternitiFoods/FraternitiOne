@@ -222,8 +222,8 @@ export function CaptureFlow({ type, siteId, siteName, selfieRequired, checkInAtI
             <p className="text-xl font-semibold">{tracked ? "कैमरा सिर्फ़ अटेंडेंस के लिए, लोकेशन चेक इन से चेक आउट तक" : "कैमरा और लोकेशन सिर्फ़ अटेंडेंस के लिए"}</p>
             <p className="text-sm text-muted-foreground">
               {tracked
-                ? "The camera is used only when you tap Check In, Presence Check or Check Out. Your location is recorded from Check In until Check Out (even with the app closed) and is visible to Admin."
-                : "Camera and location are used only when you tap Check In, Presence Check or Check Out. Never in the background."}
+                ? "The camera is used only when you tap Check In or Check Out. Your location is recorded from Check In until Check Out (even with the app closed) and is visible to Admin."
+                : "Camera and location are used only when you tap Check In or Check Out. Never in the background."}
             </p>
             <button type="button" onClick={acceptConsent} className="min-h-16 w-full rounded-2xl bg-primary px-6 text-xl font-semibold text-primary-foreground">
               ठीक है<span className="block text-sm font-normal">OK, continue</span>

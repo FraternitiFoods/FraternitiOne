@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EMAIL_TOO_MANY, emailAddress, MAX_EMAILS } from "./email-list";
 import { normalizeMobile } from "./mobile";
 import { FIRST_MAIL_HOUR, LAST_MAIL_HOUR } from "./mail-schedule";
 
@@ -45,6 +46,31 @@ export function parseManualGeoInput(raw: unknown): { ok: true; data: Omit<GeoInp
   return { ok: true, data: parsed.data };
 }
 
+const PlaceSchema = z.object({
+  id: z.string().min(1).nullable(),
+  name: z.string().trim().min(1, "Enter a name.").max(60, "Keep the name under 60 characters."),
+  radiusM: GeoSchema.shape.radiusM,
+  /** Null = keep the saved point (only the name or radius changes). `accuracyM` null = the point was pasted, not read from GPS. */
+  point: z.object({ lat: GeoSchema.shape.lat, lng: GeoSchema.shape.lng, accuracyM: z.number().min(0).nullable() }).nullable(),
+});
+export type PlaceInput = z.infer<typeof PlaceSchema>;
+
+/** One Other Location (office, warehouse ...): same point and radius rules as a site. */
+export function parsePlaceInput(raw: unknown): { ok: true; data: PlaceInput } | { ok: false; error: string } {
+  const parsed = PlaceSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  const { id, name, radiusM, point } = parsed.data;
+  if (!point) return id ? { ok: true, data: parsed.data } : { ok: false, error: "Set the location first." };
+  const checked = point.accuracyM === null ? parseManualGeoInput({ siteId: name, radiusM, ...point }) : parseGeoInput({ siteId: name, radiusM, ...point });
+  return checked.ok ? { ok: true, data: parsed.data } : checked;
+}
+
+/** Radius on its own, for a site that already has a point. */
+export function parseRadiusInput(raw: unknown): { ok: true; radiusM: number } | { ok: false; error: string } {
+  const parsed = GeoSchema.shape.radiusM.safeParse(raw);
+  return parsed.success ? { ok: true, radiusM: parsed.data } : { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input." };
+}
+
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 
@@ -54,8 +80,8 @@ const WindowSchema = z.object({
 });
 
 const emailList = z
-  .array(z.string().trim().toLowerCase().pipe(z.email("This email address is not valid.")))
-  .max(10, "At most 10 email addresses.")
+  .array(emailAddress)
+  .max(MAX_EMAILS, EMAIL_TOO_MANY)
   .transform((list) => [...new Set(list)]);
 const mailHour = z.preprocess(num, z.number().int().min(FIRST_MAIL_HOUR, "Pick a mail time from the list.").max(LAST_MAIL_HOUR, "Pick a mail time from the list."));
 
@@ -72,15 +98,8 @@ const SettingsSchema = z.object({
   allowWithoutLocation: z.boolean(),
   adminCanMark: z.boolean(),
   liveTrackingEnabled: z.boolean().default(false),
-  presenceWindows: z.array(WindowSchema).max(4),
-  summaryEnabled: z.boolean(),
-  summaryHour: mailHour,
-  summaryEmails: emailList,
-  remindersEnabled: z.boolean(),
-  checkInReminderHour: mailHour,
-  checkOutReminderHour: mailHour,
-  accountsReportEnabled: z.boolean(),
-  accountsEmails: emailList,
+  /** Left out while presence checks are switched off, so the stored times are kept. */
+  presenceWindows: z.array(WindowSchema).max(4).optional(),
 });
 
 export type SettingsInput = z.infer<typeof SettingsSchema>;
@@ -90,13 +109,30 @@ export function parseSettingsInput(raw: unknown): { ok: true; data: SettingsInpu
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input." };
   const d = parsed.data;
   if (d.halfDayMinHours > d.fullDayMinHours) return { ok: false, error: "Half-day hours cannot be more than full-day hours." };
-  if (d.checkInReminderHour >= d.checkOutReminderHour) return { ok: false, error: "The check in reminder must be earlier than the check out reminder." };
+  if (!d.presenceWindows) return { ok: true, data: d };
   const sorted = [...d.presenceWindows].sort((a, b) => minutes(a.start) - minutes(b.start));
   for (let i = 0; i < sorted.length; i++) {
     if (minutes(sorted[i].start) >= minutes(sorted[i].end)) return { ok: false, error: "A presence window must start before it ends." };
     if (i > 0 && minutes(sorted[i].start) < minutes(sorted[i - 1].end)) return { ok: false, error: "Presence windows cannot overlap." };
   }
   return { ok: true, data: { ...d, presenceWindows: sorted } };
+}
+
+/** The three email cards of the Settings page. Each one is saved on its own. */
+const MAIL_CARDS = {
+  SUMMARY: z.object({ summaryEnabled: z.boolean(), summaryHour: mailHour, summaryEmails: emailList }),
+  REMINDERS: z
+    .object({ remindersEnabled: z.boolean(), checkInReminderHour: mailHour, checkOutReminderHour: mailHour })
+    .refine((d) => d.checkInReminderHour < d.checkOutReminderHour, "The check in reminder must be earlier than the check out reminder."),
+  ACCOUNTS: z.object({ accountsReportEnabled: z.boolean(), accountsEmails: emailList }),
+} as const;
+export type MailCard = keyof typeof MAIL_CARDS;
+export type MailSettingsInput = z.infer<(typeof MAIL_CARDS)[MailCard]>;
+
+export function parseMailSettingsInput(card: unknown, raw: unknown): { ok: true; data: MailSettingsInput } | { ok: false; error: string } {
+  if (typeof card !== "string" || !Object.hasOwn(MAIL_CARDS, card)) return { ok: false, error: "Invalid input." };
+  const parsed = MAIL_CARDS[card as MailCard].safeParse(raw);
+  return parsed.success ? { ok: true, data: parsed.data } : { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input." };
 }
 
 const SupervisorSchema = z.object({

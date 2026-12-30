@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { requireAttendanceAdmin } from "@/lib/attendance/access";
 import { getAttendanceSettings } from "@/lib/attendance/settings";
-import { SiteGeoRow } from "../_components/site-geo-row";
+import { PlaceGrid } from "../_components/place-grid";
 
 export default async function AttendanceSitesPage() {
   await requireAttendanceAdmin();
@@ -15,20 +15,18 @@ export default async function AttendanceSitesPage() {
       {missing > 0 && (
         <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
           {missing} site(s) have no GPS point. Until one is set, attendance there gets the &quot;Site location not set&quot; flag.
-          Stand on the site and press &quot;Use current location&quot;.
+          Stand on the site and press &quot;Set location&quot;.
         </p>
       )}
-      <ul className="divide-y rounded-xl border bg-card">
-        {sites.map((s) => (
-          <SiteGeoRow
-            key={s.id}
-            siteId={s.id}
-            siteName={s.name}
-            geo={s.attGeo ? { lat: s.attGeo.lat, lng: s.attGeo.lng, radiusM: s.attGeo.radiusM, setByName: s.attGeo.setByName, setAt: s.attGeo.setAt.toISOString() } : null}
-            defaultRadiusM={settings.radiusDefaultM}
-          />
-        ))}
-      </ul>
+      <PlaceGrid
+        kind="site"
+        defaultRadiusM={settings.radiusDefaultM}
+        items={sites.map((s) => ({
+          id: s.id,
+          name: s.name,
+          geo: s.attGeo ? { lat: s.attGeo.lat, lng: s.attGeo.lng, radiusM: s.attGeo.radiusM, setByName: s.attGeo.setByName, setAt: s.attGeo.setAt.toISOString() } : null,
+        }))}
+      />
     </div>
   );
 }

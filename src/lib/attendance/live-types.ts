@@ -16,6 +16,8 @@ export type LiveRow = {
   status: TrackingStatus;
   checkInClock: string;
   fakeGps: boolean;
+  /** The saved place (own site, another site, office ...) the last point is in; null = not a known place. */
+  place: { key: string; name: string; lat: number; lng: number; radiusM: number } | null;
   /** What the phone reported about itself (last GPS fix, last error); null when it never reported. */
   phoneNote: string | null;
 };

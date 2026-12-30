@@ -7,7 +7,7 @@ import { z } from "zod";
  */
 
 export const MAX_PINGS_PER_REQUEST = 100;
-export const TRACKING_STATUSES = ["ON_SITE", "AWAY", "SIGNAL_LOST", "NO_DATA"] as const;
+export const TRACKING_STATUSES = ["ON_SITE", "AT_PLACE", "AWAY", "SIGNAL_LOST", "NO_DATA"] as const;
 export type TrackingStatus = (typeof TRACKING_STATUSES)[number];
 
 /** The raw token goes to the phone once; only its sha256 is stored, so a database leak does not give anyone a working token. */

@@ -5,7 +5,9 @@ import { db } from "@/lib/db";
 import { dayFlags, dayStrip, monthCell, monthDateKeys, monthTip, monthTotals, type MonthCode } from "./admin-rules";
 import { dbDateOf, EVENT_FLAGS, isSunday, istClock, istDateKey, windowStatuses, type WindowStatus } from "./rules";
 import { clock12, formatHours } from "./format";
-import { ago, trackerNote, trackingStatus, type TrackingStatus } from "./tracking";
+import { locate, type Place } from "./places";
+import { loadPlaces } from "./places-data";
+import { ago, trackerNote, type TrackingStatus } from "./tracking";
 import { windowsOf } from "./settings-shape";
 import { getAttendanceSettings } from "./settings";
 
@@ -39,17 +41,25 @@ export type DayRow = {
   strip: ReturnType<typeof dayStrip>;
   events: { id: string; type: AttEvent["type"]; time: string; hasPhoto: boolean; distanceM: number | null }[];
   /** Live tracking of a still-open day (null when tracking is off or the day is closed). */
-  tracking: { status: TrackingStatus; distanceM: number | null; lastSeenClock: string | null; ago: string; phoneNote: string | null } | null;
+  tracking: { status: TrackingStatus; placeName: string | null; distanceM: number | null; lastSeenClock: string | null; ago: string; phoneNote: string | null } | null;
 };
 
 type DayWithRefs = AttDay & { user: { name: string; username: string | null; isTestSupervisor: boolean }; site: { name: string }; events: AttEvent[] };
 
-type TrackCtx = { enabled: boolean; gapMinutes: number; radiusBySite: Map<string, number> };
+type TrackCtx = { enabled: boolean; gapMinutes: number; ownBySite: Map<string, Place>; places: Place[] };
 
 function toRow(day: DayWithRefs, windowsJson: unknown, now: Date, track: TrackCtx): DayRow {
   const dateKey = day.date.toISOString().slice(0, 10);
   const presenceIdx = day.events.flatMap((e) => (e.type === "PRESENCE" && e.windowIndex !== null ? [e.windowIndex] : []));
   const statuses: WindowStatus[] = windowStatuses({ dateKey, now, windows: windowsOf(windowsJson), checkInAt: day.checkInAt, checkOutAt: day.checkOutAt, presenceIdx });
+  const where =
+    track.enabled && day.status === "OPEN" && !day.checkOutAt && day.checkInAt && day.trackingTokenHash
+      ? locate({
+          last: day.lastLat != null && day.lastLng != null ? { lat: day.lastLat, lng: day.lastLng } : null,
+          own: track.ownBySite.get(day.siteId) ?? null,
+          places: track.places, distanceM: day.lastDistanceM, accuracyM: day.lastAccuracyM, lastPingAt: day.lastPingAt, checkInAt: day.checkInAt, now, gapMinutes: track.gapMinutes,
+        })
+      : null;
   const events = [...day.events].sort((a, b) => a.serverTime.getTime() - b.serverTime.getTime());
   return {
     id: day.id,
@@ -78,9 +88,10 @@ function toRow(day: DayWithRefs, windowsJson: unknown, now: Date, track: TrackCt
       distanceM: e.distanceFromSiteM,
     })),
     tracking:
-      track.enabled && day.status === "OPEN" && !day.checkOutAt && day.checkInAt && day.trackingTokenHash
+      where
         ? {
-            status: trackingStatus({ distanceM: day.lastDistanceM, accuracyM: day.lastAccuracyM, radiusM: track.radiusBySite.get(day.siteId) ?? null, lastPingAt: day.lastPingAt, checkInAt: day.checkInAt, now, gapMinutes: track.gapMinutes }),
+            status: where.status,
+            placeName: where.place?.name ?? null,
             distanceM: day.lastDistanceM,
             lastSeenClock: day.lastPingAt ? istClock(day.lastPingAt) : null,
             ago: ago(day.lastPingAt, now),
@@ -92,8 +103,9 @@ function toRow(day: DayWithRefs, windowsJson: unknown, now: Date, track: TrackCt
 
 async function trackCtx(settings: { liveTrackingEnabled: boolean; signalGapFlagMinutes: number }, days: { siteId: string }[]): Promise<TrackCtx> {
   const siteIds = [...new Set(days.map((d) => d.siteId))];
-  const geos = settings.liveTrackingEnabled && siteIds.length ? await db.attSiteGeo.findMany({ where: { siteId: { in: siteIds } }, select: { siteId: true, radiusM: true } }) : [];
-  return { enabled: settings.liveTrackingEnabled, gapMinutes: settings.signalGapFlagMinutes, radiusBySite: new Map(geos.map((g) => [g.siteId, g.radiusM])) };
+  const geos = settings.liveTrackingEnabled && siteIds.length ? await db.attSiteGeo.findMany({ where: { siteId: { in: siteIds } }, select: { siteId: true, lat: true, lng: true, radiusM: true, site: { select: { name: true } } } }) : [];
+  const places = settings.liveTrackingEnabled && siteIds.length ? await loadPlaces() : [];
+  return { enabled: settings.liveTrackingEnabled, gapMinutes: settings.signalGapFlagMinutes, ownBySite: new Map(geos.map((g) => [g.siteId, { key: g.siteId, name: g.site.name, lat: g.lat, lng: g.lng, radiusM: g.radiusM }])), places };
 }
 
 const include = { user: { select: { name: true, username: true, isTestSupervisor: true } }, site: { select: { name: true } }, events: true } as const;

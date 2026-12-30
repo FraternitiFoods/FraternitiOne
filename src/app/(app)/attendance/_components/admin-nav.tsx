@@ -12,6 +12,7 @@ const TABS = [
   { href: "/attendance/workers-report", label: "Workers" },
   { href: "/attendance/supervisors", label: "Supervisors" },
   { href: "/attendance/sites", label: "Sites" },
+  { href: "/attendance/locations", label: "Other Locations" },
   { href: "/attendance/settings", label: "Settings" },
 ];
 

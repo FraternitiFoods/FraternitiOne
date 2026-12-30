@@ -27,7 +27,6 @@ export async function AdminToday({ params }: { params: Params }) {
     { label: "Not yet", value: notYet.length, warn: notYet.length > 0 && dateKey === todayKey },
     { label: "Late", value: all.filter((r) => r.late).length },
     { label: "Flagged", value: all.filter((r) => r.flags.length > 0).length, warn: all.some((r) => r.flags.length > 0) },
-    { label: "Missed presence", value: all.filter((r) => r.flags.includes(EVENT_FLAGS.MISSED_PRESENCE)).length },
   ];
 
   return (
@@ -57,7 +56,7 @@ export async function AdminToday({ params }: { params: Params }) {
         <ShowTest path="/attendance" params={params} on={includeTest} />
       </form>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {cards.map((c) => (
           <div key={c.label} className={`rounded-xl border p-3 ${c.warn ? "border-amber-400 bg-amber-50" : "bg-card"}`}>
             <div className="text-2xl font-semibold">{c.value}</div>

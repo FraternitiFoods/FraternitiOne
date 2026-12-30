@@ -4,7 +4,9 @@ import { db } from "@/lib/db";
 import type { LiveRow, RoutePoint } from "./live-types";
 import { istClock } from "./rules";
 import { getAttendanceSettings } from "./settings";
-import { ago, MAX_TRACKING_HOURS, trackerNote, trackingStatus } from "./tracking";
+import { locate } from "./places";
+import { loadPlaces } from "./places-data";
+import { ago, MAX_TRACKING_HOURS, trackerNote } from "./tracking";
 
 /** Everyone who is checked in with tracking right now, with their last known point. Read-only, computed per request. */
 export async function getLiveRows(opts: { includeTest?: boolean } = {}, now: Date = new Date()): Promise<LiveRow[]> {
@@ -19,9 +21,15 @@ export async function getLiveRows(opts: { includeTest?: boolean } = {}, now: Dat
     orderBy: { checkInAt: "asc" },
   });
   const geos = await db.attSiteGeo.findMany({ where: { siteId: { in: [...new Set(days.map((d) => d.siteId))] } }, select: { siteId: true, lat: true, lng: true, radiusM: true } });
+  const places = days.length ? await loadPlaces() : [];
   const geoBySite = new Map(geos.map((g) => [g.siteId, g]));
   return days.map((d) => {
     const geo = geoBySite.get(d.siteId) ?? null;
+    const where = locate({
+      last: d.lastLat != null && d.lastLng != null ? { lat: d.lastLat, lng: d.lastLng } : null,
+      own: geo ? { key: d.siteId, name: d.site.name, lat: geo.lat, lng: geo.lng, radiusM: geo.radiusM } : null,
+      places, distanceM: d.lastDistanceM, accuracyM: d.lastAccuracyM, lastPingAt: d.lastPingAt, checkInAt: d.checkInAt, now, gapMinutes: settings.signalGapFlagMinutes,
+    });
     return {
       dayId: d.id,
       userId: d.userId,
@@ -34,7 +42,8 @@ export async function getLiveRows(opts: { includeTest?: boolean } = {}, now: Dat
       distanceM: d.lastDistanceM,
       lastSeenClock: d.lastPingAt ? istClock(d.lastPingAt) : null,
       ago: ago(d.lastPingAt, now),
-      status: trackingStatus({ distanceM: d.lastDistanceM, accuracyM: d.lastAccuracyM, radiusM: geo?.radiusM ?? null, lastPingAt: d.lastPingAt, checkInAt: d.checkInAt, now, gapMinutes: settings.signalGapFlagMinutes }),
+      status: where.status,
+      place: where.place,
       checkInClock: d.checkInAt ? istClock(d.checkInAt) : "",
       fakeGps: d.fakeGpsSeen,
       phoneNote: trackerNote({ diagAt: d.trackerDiagAt, fixAt: d.trackerFixAt, diag: d.trackerDiag, appVersion: d.trackerAppVersion, now }),

@@ -3,11 +3,21 @@
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { escapeHtml as esc } from "@/lib/attendance/format";
 import type { LiveRow, RoutePoint } from "@/lib/attendance/live-types";
 
 const POLL_MS = 20_000;
-const COLOR: Record<LiveRow["status"], string> = { ON_SITE: "#059669", AWAY: "#d97706", SIGNAL_LOST: "#dc2626", NO_DATA: "#6b7280" };
-const LABEL: Record<LiveRow["status"], string> = { ON_SITE: "On site", AWAY: "Away from site", SIGNAL_LOST: "Signal lost", NO_DATA: "Waiting for location" };
+const COLOR: Record<LiveRow["status"], string> = { ON_SITE: "#059669", AT_PLACE: "#2563eb", AWAY: "#d97706", SIGNAL_LOST: "#dc2626", NO_DATA: "#6b7280" };
+const LABEL: Record<LiveRow["status"], string> = { ON_SITE: "On site", AT_PLACE: "At another place", AWAY: "Away from site", SIGNAL_LOST: "Signal lost", NO_DATA: "Waiting for location" };
+
+/** "At Site B" for a saved place, else the plain status. */
+const statusText = (r: LiveRow) => (r.place && (r.status === "ON_SITE" || r.status === "AT_PLACE") ? `At ${r.place.name}` : LABEL[r.status]);
+
+/** The line under the name: a saved place by name, metres only when the place is not known. */
+function whereText(r: LiveRow): string {
+  if (r.place) return r.status === "SIGNAL_LOST" ? `Last seen at ${r.place.name}` : `At ${r.place.name}`;
+  return r.distanceM != null ? `${Math.round(r.distanceM)} m from site` : "Distance unknown";
+}
 
 export function LiveMapView({ initialRows, enabled, includeTest }: { initialRows: LiveRow[]; enabled: boolean; includeTest: boolean }) {
   const [rows, setRows] = useState(initialRows);
@@ -63,14 +73,16 @@ export function LiveMapView({ initialRows, enabled, includeTest }: { initialRows
     const points: L.LatLngExpression[] = [];
     const drawnSites = new Set<string>();
     for (const r of rows) {
-      if (r.site && !drawnSites.has(r.siteId)) {
-        drawnSites.add(r.siteId);
-        L.circle([r.site.lat, r.site.lng], { radius: r.site.radiusM, color: "#2563eb", weight: 1, fillOpacity: 0.07 }).bindTooltip(r.siteName).addTo(layer);
-        points.push([r.site.lat, r.site.lng]);
+      // Circles: the check-in site, plus the saved place the person is at now.
+      for (const c of [r.site && { key: r.siteId, name: r.siteName, ...r.site }, r.place]) {
+        if (!c || drawnSites.has(c.key)) continue;
+        drawnSites.add(c.key);
+        L.circle([c.lat, c.lng], { radius: c.radiusM, color: "#2563eb", weight: 1, fillOpacity: 0.07 }).bindTooltip(esc(c.name)).addTo(layer);
+        points.push([c.lat, c.lng]);
       }
       if (r.last) {
         L.circleMarker([r.last.lat, r.last.lng], { radius: 9, color: "#fff", weight: 2, fillColor: COLOR[r.status], fillOpacity: 1 })
-          .bindTooltip(`${r.name} · ${LABEL[r.status]}`)
+          .bindTooltip(esc(`${r.name} · ${statusText(r)}`))
           .on("click", () => setSelected(r.dayId))
           .addTo(layer);
         points.push([r.last.lat, r.last.lng]);
@@ -132,10 +144,10 @@ export function LiveMapView({ initialRows, enabled, includeTest }: { initialRows
               <button type="button" onClick={() => focus(r)} className="block w-full text-left">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium">{r.name}</span>
-                  <span className="rounded-full px-2 py-0.5 text-xs font-medium text-white" style={{ background: COLOR[r.status] }}>{LABEL[r.status]}</span>
+                  <span className="rounded-full px-2 py-0.5 text-xs font-medium text-white" style={{ background: COLOR[r.status] }}>{statusText(r)}</span>
                 </div>
                 <div className="text-xs text-muted-foreground">{r.siteName} · in {r.checkInClock}</div>
-                <div className="mt-1 text-sm">{r.distanceM != null ? `${Math.round(r.distanceM)} m from site` : "Distance unknown"} · {r.ago}</div>
+                <div className="mt-1 text-sm">{whereText(r)} · {r.ago}</div>
                 {r.phoneNote && (r.status === "NO_DATA" || r.status === "SIGNAL_LOST") && <div className="mt-1 text-xs text-muted-foreground">{r.phoneNote}</div>}
                 {r.fakeGps && <div className="mt-1 text-xs font-medium text-red-700">Fake GPS was detected today</div>}
               </button>
