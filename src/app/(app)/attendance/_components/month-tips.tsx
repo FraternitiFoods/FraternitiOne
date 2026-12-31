@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-type Tip = { text: string; x: number; y: number };
+type Tip = { text: string; x: number; y: number; below: boolean };
 
 /**
  * One popup for the whole month table: the cells stay plain server-rendered <td data-tip="...">, so a big month adds no
@@ -19,8 +19,10 @@ export function MonthTips({ children }: { children: ReactNode }) {
     const text = el?.getAttribute("data-tip");
     if (!el || !text) return setTip(null);
     const r = el.getBoundingClientRect();
+    // Not enough room above for the place lines: open it under the cell.
+    const below = r.top < 40 + text.split("\n").length * 18;
     // Keep it inside the screen when the cell is near the left or right edge.
-    setTip({ text, x: Math.min(Math.max(r.left + r.width / 2, 100), window.innerWidth - 100), y: r.top });
+    setTip({ text, x: Math.min(Math.max(r.left + r.width / 2, 100), window.innerWidth - 100), y: below ? r.bottom + 6 : r.top - 6, below });
   }
 
   const open = tip !== null;
@@ -38,7 +40,7 @@ export function MonthTips({ children }: { children: ReactNode }) {
     <div onMouseOver={(e) => show(e.target)} onClick={(e) => show(e.target)} onMouseLeave={() => { cell.current = null; setTip(null); }}>
       {children}
       {tip && (
-        <div role="tooltip" style={{ left: tip.x, top: tip.y - 6 }} className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-full rounded-lg bg-foreground px-3 py-2 text-center text-xs whitespace-pre-line text-background shadow-md first-line:text-sm first-line:font-semibold">
+        <div role="tooltip" style={{ left: tip.x, top: tip.y }} className={`${tip.below ? "" : "-translate-y-full "}pointer-events-none fixed z-50 -translate-x-1/2 rounded-lg bg-foreground px-3 py-2 text-center text-xs whitespace-pre-line text-background shadow-md first-line:text-sm first-line:font-semibold`}>
           {tip.text}
         </div>
       )}

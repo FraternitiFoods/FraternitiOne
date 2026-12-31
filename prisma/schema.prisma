@@ -1921,6 +1921,8 @@ model AttDay {
   trackerDiag       String?
   trackerDiagAt     DateTime?
   trackerAppVersion String?
+  /// Minutes per place (breakup.ts), saved by the nightly cron. Null = not saved yet, false = nothing known.
+  locationBreakup   Json?
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
 

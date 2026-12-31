@@ -1,3 +1,4 @@
+import { breakupLines, type Breakup } from "./breakup";
 import { clock12, formatHours } from "./format";
 import { EVENT_FLAGS, istClock, missedCount, type WindowStatus } from "./rules";
 
@@ -70,11 +71,11 @@ export function monthCell(params: {
   return dateKey === todayKey ? "" : "A";
 }
 
-/** Hover text of one month cell: hours on the first line, in/out on the second. "" when there was no check in. */
-export function monthTip(day: { status: string; checkInAt: Date | null; checkOutAt: Date | null; hoursWorked: number | null } | null, stillIn = "Still on site"): string {
+/** Hover text of one month cell: hours on the first line, in/out on the second, then the time per place. "" when there was no check in. */
+export function monthTip(day: { status: string; checkInAt: Date | null; checkOutAt: Date | null; hoursWorked: number | null } | null, stillIn = "Still on site", breakup: Breakup | null = null): string {
   if (!day?.checkInAt) return "";
   const first = day.checkOutAt && day.hoursWorked !== null ? formatHours(day.hoursWorked) : day.status === "OPEN" ? stillIn : "No check out";
-  return `${first}\nIn ${clock12(day.checkInAt)}${day.checkOutAt ? `, Out ${clock12(day.checkOutAt)}` : ""}`;
+  return [first, `In ${clock12(day.checkInAt)}${day.checkOutAt ? `, Out ${clock12(day.checkOutAt)}` : ""}`, ...breakupLines(breakup)].join("\n");
 }
 
 const VALUE: Partial<Record<MonthCode, number>> = { P: 1, L: 1, H: 0.5 };

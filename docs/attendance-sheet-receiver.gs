@@ -37,7 +37,7 @@ var ARCHIVE = "All Records";
 var VIEW = "Month";
 var LEGEND = "Legend";
 
-var TODAY_HEADERS = [PERSON, PLACE, "In", "Out", "Hours", "Status", "Notes"];
+var TODAY_HEADERS = [PERSON, PLACE, "In", "Out", "Hours", "Status", "Notes", "At " + PLACE.toLowerCase(), "Other places", "Away", "No signal", "Where"];
 var TODAY_FIRST_ROW = 5;
 var DATA_COLS = 38; // Month, Supervisor, Sites, days 1-31, Present, Late, Absent, Needs checking
 var ARCHIVE_HEADERS = ["Date"].concat(TODAY_HEADERS);
@@ -316,7 +316,7 @@ function setup() {
   today.getRange("A3").setValue("Updates every hour, 8 AM to 10 PM. Please do not type here.").setFontColor("#999999").setFontSize(9);
   headerRow_(today.getRange(4, 1, 1, TODAY_HEADERS.length), TODAY_HEADERS);
   today.setFrozenRows(4);
-  [160, 200, 90, 90, 110, 130, 360].forEach(function (w, i) { today.setColumnWidth(i + 1, w); });
+  [160, 200, 90, 90, 110, 130, 360, 90, 100, 90, 90, 420].forEach(function (w, i) { today.setColumnWidth(i + 1, w); });
   colourStatus_(today, "F5:F");
 
   // --- All Records (permanent record, append-only)
@@ -324,7 +324,7 @@ function setup() {
   archive.getRange(1, 1, archive.getMaxRows(), ARCHIVE_HEADERS.length).setNumberFormat("@");
   headerRow_(archive.getRange(1, 1, 1, ARCHIVE_HEADERS.length), ARCHIVE_HEADERS);
   archive.setFrozenRows(1);
-  [100, 160, 200, 90, 90, 110, 130, 360].forEach(function (w, i) { archive.setColumnWidth(i + 1, w); });
+  [100, 160, 200, 90, 90, 110, 130, 360, 90, 100, 90, 90, 420].forEach(function (w, i) { archive.setColumnWidth(i + 1, w); });
   archive.clearConditionalFormatRules();
   colourStatus_(archive, "G2:G");
   if (archive.getProtections(SpreadsheetApp.ProtectionType.SHEET).length === 0) {

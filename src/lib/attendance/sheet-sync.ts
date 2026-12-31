@@ -1,4 +1,5 @@
 import type { DayRow, MonthGrid, NotYet } from "./admin-data";
+import { BREAKUP_HEADERS, breakupParts, breakupText, hhmm } from "./breakup";
 import { dayNotes, dayStatus } from "./format";
 import type { AttGroup } from "./groups";
 
@@ -8,13 +9,14 @@ import type { AttGroup } from "./groups";
  * writes them as text, so nothing is ever evaluated as a formula. No mobile numbers, no photo links.
  */
 
-export const TODAY_HEADERS = ["Supervisor", "Site", "In", "Out", "Hours", "Status", "Notes"] as const;
+export const TODAY_HEADERS = ["Supervisor", "Site", "In", "Out", "Hours", "Status", "Notes", ...BREAKUP_HEADERS, "Where"] as const;
 
 /** `archive` rows are the permanent record: the receiver only appends them, and updates one only inside a short correction window. */
 export type SheetPayload = { today: string[][]; months: string[][]; archive: string[][]; asOf: string };
 
-/** The 7 shared columns of a checked-in day: Supervisor .. Notes (Today tab as is, All Records tab after the date). */
-const dayCells = (r: DayRow, group: AttGroup): string[] => [r.userName, r.siteName, r.inClock, r.outClock, r.workedText, dayStatus(r, group), dayNotes(r, group)];
+/** The shared columns of a checked-in day: Supervisor .. Where (Today tab as is, All Records tab after the date). */
+const dayCells = (r: DayRow, group: AttGroup): string[] => [r.userName, r.siteName, r.inClock, r.outClock, r.workedText, dayStatus(r, group), dayNotes(r, group), ...(r.breakup ? [...breakupParts([r.breakup]).map(hhmm), breakupText(r.breakup)] : NO_BREAKUP)];
+const NO_BREAKUP = ["", "", "", "", ""];
 
 /** All Records rows: Date first, then the same cells as Today. Only supervisors who have a day record (no "not come"). */
 export function archiveRows(rows: readonly DayRow[], group: AttGroup = "SITE"): string[][] {
@@ -22,7 +24,7 @@ export function archiveRows(rows: readonly DayRow[], group: AttGroup = "SITE"): 
 }
 
 export function todayRows(rows: readonly DayRow[], notYet: readonly NotYet[], group: AttGroup = "SITE", onLeave: readonly (NotYet & { leave: string })[] = []): string[][] {
-  return [...rows.map((r) => dayCells(r, group)), ...onLeave.map((s) => [s.name, s.sites.join(", "), "", "", "", "On leave", s.leave]), ...notYet.map((s) => [s.name, s.sites.join(", "), "", "", "", "Not come", ""])];
+  return [...rows.map((r) => dayCells(r, group)), ...onLeave.map((s) => [s.name, s.sites.join(", "), "", "", "", "On leave", s.leave, ...NO_BREAKUP]), ...notYet.map((s) => [s.name, s.sites.join(", "), "", "", "", "Not come", "", ...NO_BREAKUP])];
 }
 
 /** Flat rows for the Data_Months tab: Month, Supervisor, Sites, day 1..31 (blank past month end), then the totals. */

@@ -1,4 +1,5 @@
 import { buildCsv } from "@/lib/csv";
+import { BREAKUP_HEADERS, breakupParts, breakupText, decimalHours, type Breakup } from "./breakup";
 import { dayNotes, dayStatus, escapeHtml, formatHours, htmlTable, niceDate, niceMonth, type DayTextInput } from "./format";
 import { wording, type AttGroup } from "./groups";
 import { LEAVE_LEGEND, type GridCode, type LeaveTotals } from "./leave";
@@ -8,7 +9,7 @@ import { LEAVE_LEGEND, type GridCode, type LeaveTotals } from "./leave";
  * A day without a check out, still open, or waiting for review is NOT counted: it is listed under "Needs checking", so nobody
  * is paid for a day the Admin has not accepted.
  */
-export type ReportDay = DayTextInput & { userId: string; dateKey: string; siteName: string; inClock: string; outClock: string; hoursWorked: number | null };
+export type ReportDay = DayTextInput & { userId: string; dateKey: string; siteName: string; inClock: string; outClock: string; hoursWorked: number | null; breakup?: Breakup | null };
 export type ReportPerson = { userId: string; name: string; sites: string; codes: readonly GridCode[]; leave?: LeaveTotals | null };
 export type ReportInput = { group?: AttGroup; month: string; dateKeys: readonly string[]; people: readonly ReportPerson[]; days: readonly ReportDay[] };
 
@@ -23,8 +24,9 @@ function judge(d: ReportDay, group: AttGroup): Judged {
   return { label: d.dayType === "SHORT" ? "Short day" : "Absent", counts: 0, needsChecking: false };
 }
 
-const CSV_HEADERS = ["Date", "Supervisor", "Site", "In", "Out", "Hours", "Day", "Counts as", "Late", "Note"];
-const SUMMARY_HEADERS = ["Name", "Site", "Present days", "Full", "Half", "Short", "Late", "Absent", "Needs checking", "Hours"];
+const CSV_HEADERS = ["Date", "Supervisor", "Site", "In", "Out", "Hours", "Day", "Counts as", "Late", "Note", ...BREAKUP_HEADERS, "Where"];
+const NO_BREAKUP = ["", "", "", "", ""];
+const SUMMARY_HEADERS = ["Name", "Site", "Present days", "Full", "Half", "Short", "Late", "Absent", "Needs checking", "Hours", ...BREAKUP_HEADERS];
 /** Company only, in the order of the leave cells below. */
 const LEAVE_HEADERS = ["Work from home", "Casual leave", "Sick leave", "Unpaid leave"];
 
@@ -40,6 +42,7 @@ export function buildAccountsReport(input: ReportInput): { subject: string; text
 
   for (const p of input.people) {
     let present = 0, full = 0, half = 0, short = 0, late = 0, absent = 0, needs = 0, hours = 0, any = false;
+    const counted: (Breakup | null | undefined)[] = [];
     input.dateKeys.forEach((key, i) => {
       const d = dayOf.get(`${p.userId}|${key}`);
       if (!d) {
@@ -49,13 +52,13 @@ export function buildAccountsReport(input: ReportInput): { subject: string; text
         if (leave) {
           any = true;
           if (half) absent += 0.5;
-          csvRows.push([key, p.name, p.sites, "", "", "", half ? `${leave} (half), other half absent` : leave, 0, "", ""]);
+          csvRows.push([key, p.name, p.sites, "", "", "", half ? `${leave} (half), other half absent` : leave, 0, "", "", ...NO_BREAKUP]);
           return;
         }
         if (code !== "A") return; // Sunday, holiday, before joining: nothing to report
         any = true;
         absent++;
-        csvRows.push([key, p.name, p.sites, "", "", "", "Absent", 0, "", ""]);
+        csvRows.push([key, p.name, p.sites, "", "", "", "Absent", 0, "", "", ...NO_BREAKUP]);
         return;
       }
       any = true;
@@ -71,16 +74,17 @@ export function buildAccountsReport(input: ReportInput): { subject: string; text
         else short++;
         if (d.late) late++;
         hours += d.hoursWorked ?? 0;
+        counted.push(d.breakup);
       }
-      csvRows.push([key, p.name, d.siteName, d.inClock, d.outClock, d.hoursWorked ?? "", j.label, j.counts, d.late ? "Yes" : "", dayNotes(d, group)]);
+      csvRows.push([key, p.name, d.siteName, d.inClock, d.outClock, d.hoursWorked ?? "", j.label, j.counts, d.late ? "Yes" : "", dayNotes(d, group), ...(d.breakup ? [...breakupParts([d.breakup]).map(decimalHours), breakupText(d.breakup)] : NO_BREAKUP)]);
     });
-    if (any) summary.push([p.name, p.sites, String(present), String(full), String(half), String(short), String(late), String(absent), String(needs), formatHours(hours), ...(company ? [p.leave?.WFH ?? 0, p.leave?.CASUAL ?? 0, p.leave?.SICK ?? 0, p.leave?.UNPAID ?? 0].map(String) : [])]);
+    if (any) summary.push([p.name, p.sites, String(present), String(full), String(half), String(short), String(late), String(absent), String(needs), formatHours(hours), ...breakupParts(counted).map((m) => formatHours(m / 60)), ...(company ? [p.leave?.WFH ?? 0, p.leave?.CASUAL ?? 0, p.leave?.SICK ?? 0, p.leave?.UNPAID ?? 0].map(String) : [])]);
   }
 
   const when = niceMonth(input.month);
   const subject = `${t("Site")} attendance report: ${when}`;
   const intro = summary.length ? `${company ? "Company employee" : "Site supervisor"} attendance for ${when}. The attached file has every day (opens in Excel).` : `No ${company ? "company employee" : "site supervisor"} attendance was recorded in ${when}.`;
-  const rule = "Present days = full days + half days (0.5 each). Short days count as 0." + (company ? " Work from home and leave days are listed separately and are not in present days." : "");
+  const rule = "Present days = full days + half days (0.5 each). Short days count as 0. " + t("At site, Other places, Away and No signal show where the Hours were spent; they do not change the day count.") + (company ? " Work from home and leave days are listed separately and are not in present days." : "");
   const checkTitle = "Needs checking (not counted in present days). Please ask the Admin before paying for these:";
 
   const text = [

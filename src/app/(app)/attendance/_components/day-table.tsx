@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { DayRow } from "@/lib/attendance/admin-data";
+import { breakupLines } from "@/lib/attendance/breakup";
 import { wording, type AttGroup } from "@/lib/attendance/groups";
 
 const TYPE_LABEL: Record<string, string> = { FULL: "Full", HALF: "Half", SHORT: "Short", ABSENT: "Absent" };
@@ -48,6 +49,7 @@ export function DayTable({ rows, showDate = false, actions, group = "SITE" }: { 
                   {r.strip.map((s) => <span key={s.label} className={s.state === "bad" ? "font-semibold text-red-700" : s.state === "idle" ? "text-muted-foreground" : ""}>{s.label}</span>)}
                 </div>
                 <div className="text-xs text-muted-foreground">{r.hoursWorked != null ? `${r.hoursWorked} h · ` : ""}{r.dayType ? TYPE_LABEL[r.dayType] : r.status}{r.late ? " · late" : ""}</div>
+                {r.breakup && <div className="mt-1 text-xs text-muted-foreground">{breakupLines(r.breakup).map((l) => <div key={l}>{l}</div>)}</div>}
                 {r.tracking && (
                   <div className={`mt-1 text-xs font-medium ${r.tracking.status === "SIGNAL_LOST" ? "text-red-700" : r.tracking.status === "AWAY" ? "text-amber-700" : r.tracking.status === "AT_PLACE" ? "text-blue-700" : "text-emerald-700"}`}>
                     {r.tracking.status === "SIGNAL_LOST"

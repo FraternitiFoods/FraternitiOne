@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { writeAuditEvent } from "@/lib/audit";
 import type { CurrentUser } from "@/lib/session";
@@ -79,6 +80,7 @@ export async function manualEntry(actor: Actor, input: ManualInput, now: Date = 
     reviewedBy: actor.name,
     reviewedAt: now,
     reviewReason: `Manual entry: ${reason.slice(0, 280)}`,
+    locationBreakup: Prisma.DbNull, // was for the old times; worked out again
   };
   const saved = await db.attDay.upsert({ where: { userId_date: { userId: input.userId, date } }, create: { userId: input.userId, group, date, ...data }, update: data });
   await writeAuditEvent(db, {

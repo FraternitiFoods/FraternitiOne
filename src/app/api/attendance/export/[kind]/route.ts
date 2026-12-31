@@ -3,8 +3,9 @@ import { getCurrentUser } from "@/lib/session";
 import { db, ensureDbAwake } from "@/lib/db";
 import { writeAuditEvent } from "@/lib/audit";
 import { canAdminAttendance, canViewGroup } from "@/lib/attendance/access";
+import { BREAKUP_HEADERS, decimalHours } from "@/lib/attendance/breakup";
 import { getMonthGrid, getWorkersReport } from "@/lib/attendance/admin-data";
-import type { AttGroup } from "@/lib/attendance/groups";
+import { wording, type AttGroup } from "@/lib/attendance/groups";
 import { isMonthKey } from "@/lib/attendance/admin-rules";
 import { istDateKey } from "@/lib/attendance/rules";
 import { buildCsv } from "@/lib/csv";
@@ -27,8 +28,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ kind: string }>
     const grid = await getMonthGrid(month, istDateKey(new Date()), siteId, { group });
     const company = group === "COMPANY";
     csv = buildCsv(
-      [company ? "Employee" : "Supervisor", company ? "Offices" : "Sites", ...grid.dateKeys.map((k) => String(Number(k.slice(8)))), "Days present", "Late", "Absent", "To review", ...(company ? ["Work from home", "Casual leave", "Sick leave", "Unpaid leave"] : [])],
-      grid.rows.map((r) => [r.name, r.sites, ...r.codes, r.totals.presentDays, r.totals.late, r.totals.absent, r.totals.toReview, ...(r.leave ? [r.leave.WFH, r.leave.CASUAL, r.leave.SICK, r.leave.UNPAID] : [])]),
+      [company ? "Employee" : "Supervisor", company ? "Offices" : "Sites", ...grid.dateKeys.map((k) => String(Number(k.slice(8)))), "Days present", "Late", "Absent", "To review", ...BREAKUP_HEADERS.map((h) => `${wording(group, h)} (hours)`), ...(company ? ["Work from home", "Casual leave", "Sick leave", "Unpaid leave"] : [])],
+      grid.rows.map((r) => [r.name, r.sites, ...r.codes, r.totals.presentDays, r.totals.late, r.totals.absent, r.totals.toReview, ...(r.whereMin ?? []).map(decimalHours), ...(r.leave ? [r.leave.WFH, r.leave.CASUAL, r.leave.SICK, r.leave.UNPAID] : [])]),
     );
   } else if (kind === "workers") {
     if (!siteId) return new NextResponse("site is required", { status: 400 });

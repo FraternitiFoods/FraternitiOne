@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({ days: vi.fn(), users: vi.fn(), count: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("./settings", () => ({ getAttendanceSettings: async () => ({ presenceWindows: [], liveTrackingEnabled: false, signalGapFlagMinutes: 20 }) }));
-vi.mock("@/lib/db", () => ({ db: { attDay: { findMany: m.days, count: m.count }, user: { findMany: m.users }, attHoliday: { findMany: async () => [] } } }));
+vi.mock("@/lib/db", () => ({ db: { attDay: { findMany: m.days, count: m.count }, user: { findMany: m.users }, attHoliday: { findMany: async () => [] }, attSetting: { findUnique: async () => null } } }));
 
 import { countPendingReview, getDaysBetween, getDaysFor, getMonthGrid, getReviewQueue } from "./admin-data";
 

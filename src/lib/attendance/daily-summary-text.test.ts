@@ -13,6 +13,12 @@ describe("buildSummary", () => {
     expect(s.text).not.toContain("review");
   });
 
+  it("says where the hours were spent", () => {
+    const s = buildSummary({ ...base, rows: [row({ breakup: { own: { name: "Indore", min: 500 }, others: [], away: 30, noSignal: 0 } })] });
+    expect(s.text).toContain("worked 8h 50 mins (Indore: 8h 20 mins, Away: 30 mins)");
+    expect(s.html).toContain("Indore: 8h 20 mins, Away: 30 mins");
+  });
+
   it("tells who is still in, who forgot to check out, who is late and who is missing", () => {
     const s = buildSummary({
       ...base,

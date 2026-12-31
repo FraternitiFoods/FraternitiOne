@@ -4,8 +4,10 @@ import type { AttDay, AttEvent } from "@prisma/client";
 import { db } from "@/lib/db";
 import { dayFlags, dayStrip, monthCell, monthDateKeys, monthTip, monthTotals } from "./admin-rules";
 import { dbDateOf, EVENT_FLAGS, isSunday, istClock, istDateKey, windowStatuses, type WindowStatus } from "./rules";
+import { breakupParts, type Breakup } from "./breakup";
+import { breakupSelect, getBreakups } from "./breakup-data";
 import { clock12, formatHours } from "./format";
-import { dayWhere, memberWhere, placeIdOf, placeKeyOf, placeNameOf, type AttGroup } from "./groups";
+import { dayWhere, memberWhere, placeIdOf, placeKeyOf, placeNameOf, SETTINGS_ID, type AttGroup } from "./groups";
 import { applyLeave, leaveByDay, leaveText, type GridCode, type LeaveTotals } from "./leave";
 import { locate, type Place } from "./places";
 import { loadPlaces } from "./places-data";
@@ -52,6 +54,8 @@ export type DayRow = {
   inClock: string;
   outClock: string;
   workedText: string;
+  /** Where the hours were spent (null = not known). */
+  breakup: Breakup | null;
   late: boolean;
   reviewStatus: AttDay["reviewStatus"];
   reviewReason: string | null;
@@ -66,7 +70,7 @@ type DayWithRefs = AttDay & { user: { name: string; username: string | null; isT
 
 type TrackCtx = { enabled: boolean; gapMinutes: number; ownBySite: Map<string, Place>; places: Place[] };
 
-function toRow(day: DayWithRefs, windowsJson: unknown, now: Date, track: TrackCtx): DayRow {
+function toRow(day: DayWithRefs, windowsJson: unknown, now: Date, track: TrackCtx, breakup: Breakup | null): DayRow {
   const dateKey = day.date.toISOString().slice(0, 10);
   const presenceIdx = day.events.flatMap((e) => (e.type === "PRESENCE" && e.windowIndex !== null ? [e.windowIndex] : []));
   const statuses: WindowStatus[] = windowStatuses({ dateKey, now, windows: windowsOf(windowsJson), checkInAt: day.checkInAt, checkOutAt: day.checkOutAt, presenceIdx });
@@ -93,6 +97,7 @@ function toRow(day: DayWithRefs, windowsJson: unknown, now: Date, track: TrackCt
     inClock: day.checkInAt ? clock12(day.checkInAt) : "",
     outClock: day.checkOutAt ? clock12(day.checkOutAt) : "",
     workedText: day.hoursWorked === null ? "" : formatHours(day.hoursWorked),
+    breakup,
     late: day.late,
     reviewStatus: day.reviewStatus,
     reviewReason: day.reviewReason,
@@ -164,12 +169,12 @@ export async function getDaysFor(dateKey: string, placeId?: string, opts: ListOp
     db.user.findMany({ where: { ...memberWhere(group, opts.includeTest), isActive: true, ...joined, ...peopleAt(group, placeId) }, select: personSelect, orderBy: { name: "asc" } }),
     company ? approvedLeaves(date, date) : [],
   ]);
-  const track = await trackCtx(settings, days);
+  const [track, breakups] = await Promise.all([trackCtx(settings, days), getBreakups(days, settings, now)]);
   const present = new Set(days.map((d) => d.userId));
   const leaveOf = leaveByDay(leaves, dateKey, dateKey);
   const missing = people.filter((p) => !present.has(p.id)).map((p) => ({ id: p.id, name: shownName(p), sites: placeNames(group, p), leave: leaveOf.get(p.id)?.get(dateKey) }));
   return {
-    rows: days.map((d) => toRow(d, settings.presenceWindows, now, track)),
+    rows: days.map((d) => toRow(d, settings.presenceWindows, now, track, breakups.get(d.id) ?? null)),
     // A half-day leave still means "come for the other half", so that person stays in the not-yet list.
     notYet: missing.filter((p) => !p.leave || p.leave.half).map(({ id, name, sites }) => ({ id, name, sites })),
     onLeave: missing.flatMap(({ leave, ...p }) => (leave && !leave.half ? [{ ...p, leave: leaveText(leave) }] : [])),
@@ -182,9 +187,9 @@ export async function getDaysBetween(fromKey: string, toKey: string, group: AttG
     getAttendanceSettings(group),
     db.attDay.findMany({ where: { date: { gte: dbDateOf(fromKey), lte: dbDateOf(toKey) }, ...daysOf({ group }) }, include, orderBy: [{ date: "asc" }, { checkInAt: "asc" }] }),
   ]);
-  const track = await trackCtx(settings, days);
   const now = new Date();
-  return days.map((d) => toRow(d, settings.presenceWindows, now, track));
+  const [track, breakups] = await Promise.all([trackCtx(settings, days), getBreakups(days, settings, now)]);
+  return days.map((d) => toRow(d, settings.presenceWindows, now, track, breakups.get(d.id) ?? null));
 }
 
 export async function countPendingReview(group: AttGroup = "SITE"): Promise<number> {
@@ -197,15 +202,15 @@ export async function getReviewQueue(limit = 100, opts: ListOpt = {}): Promise<D
     db.attDay.findMany({ where: { reviewStatus: "PENDING", ...daysOf(opts) }, include, orderBy: { date: "desc" }, take: limit }),
   ]);
   const now = new Date();
-  const track = await trackCtx(settings, days);
-  return days.map((d) => toRow(d, settings.presenceWindows, now, track));
+  const [track, breakups] = await Promise.all([trackCtx(settings, days), getBreakups(days, settings, now)]);
+  return days.map((d) => toRow(d, settings.presenceWindows, now, track, breakups.get(d.id) ?? null));
 }
 
 export type MonthGrid = {
   month: string;
   dateKeys: string[];
   /** `tips[i]` = hover text of day i ("" = nothing to say), see monthTip. */
-  rows: { userId: string; name: string; sites: string; codes: GridCode[]; tips: string[]; totals: ReturnType<typeof monthTotals>; /** Company only: leave days used this month. */ leave?: LeaveTotals | null }[];
+  rows: { userId: string; name: string; sites: string; codes: GridCode[]; tips: string[]; totals: ReturnType<typeof monthTotals>; /** Minutes in the order of BREAKUP_HEADERS, over the days that count (P, L, H, S). */ whereMin?: number[]; /** Company only: leave days used this month. */ leave?: LeaveTotals | null }[];
 };
 
 export async function getMonthGrid(month: string, todayKey: string, placeId?: string, opts: ListOpt = {}): Promise<MonthGrid> {
@@ -219,12 +224,15 @@ export async function getMonthGrid(month: string, todayKey: string, placeId?: st
   const people = company
     ? { role: { not: "SITE_SUPERVISOR" as const }, ...(opts.includeTest ? {} : { isTestSupervisor: false }), OR: [{ isActive: true, companyAttendance: true }, { attDays: { some: { ...inMonth, group } } }] }
     : { ...memberWhere(group, opts.includeTest), OR: [{ isActive: true }, { attDays: { some: { ...inMonth, group } } }] };
-  const [days, holidays, persons, leaves] = await Promise.all([
-    db.attDay.findMany({ where: { ...inMonth, group, ...atPlace(group, placeId) }, select: { userId: true, date: true, status: true, dayType: true, late: true, reviewStatus: true, checkInAt: true, checkOutAt: true, hoursWorked: true } }),
+  const [settings, days, holidays, persons, leaves] = await Promise.all([
+    // A plain read: the upsert of getAttendanceSettings costs several round trips, which made this page slower.
+    db.attSetting.findUnique({ where: { id: SETTINGS_ID[group] }, select: { liveTrackingEnabled: true, signalGapFlagMinutes: true } }),
+    db.attDay.findMany({ where: { ...inMonth, group, ...atPlace(group, placeId) }, select: { ...breakupSelect, userId: true, date: true, dayType: true, late: true, reviewStatus: true } }),
     db.attHoliday.findMany({ where: { ...inMonth, group }, select: { date: true } }),
     db.user.findMany({ where: { ...people, ...peopleAt(group, placeId) }, select: personSelect, orderBy: { name: "asc" } }),
     company ? approvedLeaves(from, to) : [],
   ]);
+  const breakups = await getBreakups(days, settings ?? { liveTrackingEnabled: false, signalGapFlagMinutes: 20 }, new Date());
   const off = new Set(holidays.map((h) => h.date.toISOString().slice(0, 10)));
   const byUser = new Map<string, Map<string, (typeof days)[number]>>();
   for (const d of days) {
@@ -242,8 +250,10 @@ export async function getMonthGrid(month: string, todayKey: string, placeId?: st
       const leftKey = company && s.companyAttendanceEnded ? istDateKey(s.companyAttendanceEnded) : undefined;
       const plain = dateKeys.map((k) => monthCell({ day: mine?.get(k) ?? null, dateKey: k, todayKey, off: isSunday(k) || off.has(k), joinedKey, leftKey }));
       const totals = monthTotals(plain);
-      const person = { userId: s.id, name: shownName(s), sites: placeNames(group, s).join(", ") };
-      const tips = dateKeys.map((k) => monthTip(mine?.get(k) ?? null, company ? "Still at work" : "Still on site"));
+      const dayBreakups = dateKeys.map((k) => breakups.get(mine?.get(k)?.id ?? "") ?? null);
+      const whereMin = breakupParts(dayBreakups.filter((_, i) => ["P", "L", "H", "S"].includes(plain[i])));
+      const person = { userId: s.id, name: shownName(s), sites: placeNames(group, s).join(", "), whereMin };
+      const tips = dateKeys.map((k, i) => monthTip(mine?.get(k) ?? null, company ? "Still at work" : "Still on site", dayBreakups[i]));
       if (!company) return { ...person, codes: plain, tips, totals, leave: null };
       const myLeaves = leaveOf.get(s.id);
       const { codes, used, excusedAbsent } = applyLeave({ codes: plain, dateKeys, todayKey, off, leaves: myLeaves });

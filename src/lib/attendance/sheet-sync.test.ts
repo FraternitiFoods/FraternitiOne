@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DayRow, MonthGrid } from "./admin-data";
 import { archiveRows, buildSheetPayload, monthKeysFor, monthRows, todayRows } from "./sheet-sync";
 
+const NONE = ["", "", "", "", ""];
 const day = (over: Partial<DayRow> = {}): DayRow => ({
   id: "d1",
   userId: "u1",
@@ -16,6 +17,7 @@ const day = (over: Partial<DayRow> = {}): DayRow => ({
   inClock: "9:10 AM",
   outClock: "6:00 PM",
   workedText: "8h 30 mins",
+  breakup: null,
   late: false,
   reviewStatus: "OK",
   reviewReason: null,
@@ -32,18 +34,23 @@ const day = (over: Partial<DayRow> = {}): DayRow => ({
 describe("todayRows", () => {
   it("maps a finished day and never includes the mobile number", () => {
     const [row] = todayRows([day()], []);
-    expect(row).toEqual(["Ravi", "Indore", "9:10 AM", "6:00 PM", "8h 30 mins", "Done", ""]);
+    expect(row).toEqual(["Ravi", "Indore", "9:10 AM", "6:00 PM", "8h 30 mins", "Done", "", ...NONE]);
     expect(row.join("|")).not.toContain("9999999999");
+  });
+
+  it("puts the time per place in the last five columns", () => {
+    const breakup = { own: { name: "Indore", min: 310 }, others: [{ name: "Cuttack", min: 80 }], away: 90, noSignal: 30 };
+    expect(todayRows([day({ breakup })], [])[0].slice(7)).toEqual(["05:10", "01:20", "01:30", "00:30", "Indore: 5h 10 mins, Cuttack: 1h 20 mins, Away: 1h 30 mins, No signal: 30 mins"]);
   });
 
   it("shows an open day with no check-out, late and flags", () => {
     const open = day({ status: "OPEN", hoursWorked: null, late: true, flags: ["Outside site", "Weak GPS"], reviewStatus: "PENDING", dayType: null, inClock: "10:05 AM", outClock: "", workedText: "" });
-    expect(todayRows([open], [])[0]).toEqual(["Ravi", "Indore", "10:05 AM", "", "", "On site", "Late, was away from the site, phone location was weak"]);
+    expect(todayRows([open], [])[0]).toEqual(["Ravi", "Indore", "10:05 AM", "", "", "On site", "Late, was away from the site, phone location was weak", ...NONE]);
   });
 
   it("appends supervisors who have not checked in", () => {
     const rows = todayRows([day()], [{ id: "u2", name: "Asha", sites: ["Cuttack", "Ayodhya"] }]);
-    expect(rows[1]).toEqual(["Asha", "Cuttack, Ayodhya", "", "", "", "Not come", ""]);
+    expect(rows[1]).toEqual(["Asha", "Cuttack, Ayodhya", "", "", "", "Not come", "", ...NONE]);
   });
 
   it("returns no rows for an empty day", () => {
@@ -76,7 +83,7 @@ describe("monthKeysFor", () => {
 describe("archiveRows", () => {
   it("puts the date first, then the Today cells, and never carries the mobile number", () => {
     const [row] = archiveRows([day({ dateKey: "2026-12-21" })]);
-    expect(row).toEqual(["2026-12-21", "Ravi", "Indore", "9:10 AM", "6:00 PM", "8h 30 mins", "Done", ""]);
+    expect(row).toEqual(["2026-12-21", "Ravi", "Indore", "9:10 AM", "6:00 PM", "8h 30 mins", "Done", "", ...NONE]);
     expect(row.join("|")).not.toContain("9999999999");
   });
 

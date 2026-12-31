@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ATT_GROUPS, settingsUpsert } from "./groups";
 
@@ -42,12 +43,12 @@ export async function purgeOldPhotos(params: {
   return { purged, failed };
 }
 
-/** Live-tracking breadcrumbs older than `breadcrumbRetentionDays` are deleted (the day's "last point" stays on AttDay). */
+/** Live-tracking breadcrumbs older than `breadcrumbRetentionDays` are deleted, but only once the day's breakup is saved (saveBreakups). */
 export async function purgeOldPings(now: Date = new Date()): Promise<{ purged: number }> {
   const purged = await Promise.all(
     ATT_GROUPS.map(async (group) => {
       const settings = await db.attSetting.upsert(settingsUpsert(group));
-      return (await db.attLocationPing.deleteMany({ where: { day: { group }, recordedAt: { lt: retentionCutoff(now, settings.breadcrumbRetentionDays) } } })).count;
+      return (await db.attLocationPing.deleteMany({ where: { day: { group, locationBreakup: { not: Prisma.DbNull } }, recordedAt: { lt: retentionCutoff(now, settings.breadcrumbRetentionDays) } } })).count;
     }),
   );
   return { purged: purged.reduce((a, b) => a + b, 0) };

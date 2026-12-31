@@ -7,6 +7,7 @@ The sheet is the **permanent record** and also the **clock** for the attendance 
 | **Today** | Who came today, in / out times, hours, status. Overwritten every hour. Not a record. |
 | **Month** | Pick a month: colour calendar per supervisor. Moves to the new month by itself. |
 | **All Records** | One row per supervisor per day. A row can still be corrected for 2 days, then it is frozen for good. **This is the record.** Protected: only the script writes here. |
+| (both) At site .. Where | Last 5 columns: hours:minutes at the check-in site, at other saved places, away, without signal, and the full list. Empty for rows frozen before the script was updated. |
 | Data_Months, Legend (hidden) | Helpers that feed Month. Only the current and previous month can change; older months stay forever. |
 
 If the app's database is ever lost, an empty push changes nothing in All Records or Data_Months.
