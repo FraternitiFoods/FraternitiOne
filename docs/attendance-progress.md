@@ -187,3 +187,9 @@ Every Attendance change (live tracking, supervisor app, sheet sync, admin pages)
 - **Speed:** saved days need no extra query. Today / this month: one packed points query, 3.7 ms in the database for 10 people x 150 points. From the owner's PC (100-190 ms per round trip) that is about 0.8 s more; on Vercel (same region as the database) it should be a few ms, not measured there.
 - **Not verified:** no browser pass, no real mail, the new sheet script has not run in Google.
 - **Needs a human, in this order:** (1) owner yes, then the migration on production, (2) push, (3) paste the new sheet script, run `setup`, deploy a New version. Sheet rows older than 2 days are frozen and stay without a breakup. Not pushed.
+
+### 2027-01-02 - Attendance down after the breakup push; fixed by the missing prod migration
+- **What happened:** `e70b77e` was pushed (GitHub deployment record 11:02 IST) before its migration ran on production, so the code asked for `AttDay.locationBreakup`, which did not exist. `/attendance` showed "Something went wrong" (reference 3001034091). From reading the code, check in / out was affected too.
+- **Fix:** with the owner's yes, `20261231200000_attendance_location_breakup` applied to `fraterniti-one-prod` at about 11:10 IST. No code change, no redeploy.
+- **Verified (read-only on prod):** column exists, still 26 day rows; live tracking resumed at 11:10 for 3 of the 4 open days (Surjeet last updated 10:59, not back yet when checked at 11:10:51); `/api/health` and `/login` 200, `/attendance` redirects to login when logged out. **Not verified:** the page while logged in, a real check in / out, Vercel's error logs. typecheck / lint / test not run (docs-only change in the repo).
+- **Needs a human:** open `/attendance` (Today, Month, Review); ask anyone who tried to check in around 11:02-11:10 to try again; the new sheet script (paste, `setup`, deploy a New version) is still pending.
